@@ -1,0 +1,41 @@
+name: Inspect Soundkit preview 563
+on:
+  push:
+    branches: [ops/preview-563-alchemy-only]
+    paths: [.github/workflows/preview-563.yml]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    environment: preview
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify eligibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh pr list --state open --repo Rocktown-Labs/mysoundkit --json number)" = '[]'
+          test "$(gh pr view 563 --repo Rocktown-Labs/mysoundkit --json state --jq .state)" = MERGED
+      - name: Alchemy dry run
+        working-directory: packages/infra
+        env:
+          SOUNDKIT_ISOLATION_MODE: enforce
+          SOUNDKIT_DATABASE_TARGET: rocktownlabs/soundkit/staging
+          SOUNDKIT_MEDIA_BUCKET_NAME: soundkit-media-staging
+          SOUNDKIT_EXTERNAL_EFFECTS_MODE: disabled
+          PR_NUMBER: '563'
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          MEDIA_SIGNING_SECRET: ${{ secrets.MEDIA_SIGNING_SECRET }}
+        run: pnpm exec alchemy destroy --stage pr-563 --dry-run --no-input
+
