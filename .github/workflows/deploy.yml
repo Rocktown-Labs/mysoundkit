@@ -14,11 +14,10 @@ on:
       - closed
   workflow_dispatch:
 
-# Active PR runs are latest-commit-wins per PR. Closed PR cleanup uses a separate
-# group so it can start without waiting behind an active browser smoke run.
+# Serialize close events behind any deployment for the same preview.
 concurrency:
-  group: deploy-${{ github.event_name == 'pull_request' && github.event.action == 'closed' && format('pr-close-{0}', github.event.pull_request.number) || github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'prod' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
+  group: deploy-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'prod' }}
+  cancel-in-progress: false
 
 env:
   NODE_OPTIONS: --max-old-space-size=4096
