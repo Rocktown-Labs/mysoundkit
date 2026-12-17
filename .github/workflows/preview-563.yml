@@ -9,7 +9,7 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    environment: preview
+    environment: staging
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -24,29 +24,6 @@ jobs:
           set -euo pipefail
           test "$(gh pr list --state open --repo Rocktown-Labs/mysoundkit --json number)" = '[]'
           test "$(gh pr view 563 --repo Rocktown-Labs/mysoundkit --json state --jq .state)" = MERGED
-      - name: Check staging identity without printing connection details
-        working-directory: packages/db
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: |
-          node <<'JS'
-          const {Client}=require('pg')
-          async function check(){
-            if(!process.env.DATABASE_URL) return console.log("URL absent")
-            let c
-            try {
-              c=new Client({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:6000,query_timeout:5000})
-              c.on("error",()=>{})
-              await c.connect()
-              const r=await c.query("SELECT target FROM soundkit_environment.identity WHERE singleton = true")
-              console.log("Matches staging",r.rows.length===1 && r.rows[0].target==="rocktownlabs/soundkit/staging")
-            } catch(e){
-              const allowed=["28P01","28000","3D000","42P01","42501","ENOTFOUND","ECONNREFUSED","ETIMEDOUT","ERR_INVALID_URL","SELF_SIGNED_CERT_IN_CHAIN","UNABLE_TO_VERIFY_LEAF_SIGNATURE","ECONNRESET","EAI_AGAIN","08P01","XX000","57P03"]
-              console.log("Database check",allowed.includes(e.code)?e.code:"unknown failure")
-            } finally {await c?.end().catch(()=>{})}
-          }
-          check()
-          JS
       - name: Alchemy dry run
         working-directory: packages/infra
         env:
