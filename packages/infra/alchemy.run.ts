@@ -298,10 +298,11 @@ export const recordings = Cloudflare.R2.Bucket(
 
     return {
       ...(r2Jurisdiction ? { jurisdiction: r2Jurisdiction } : {}),
+      forceDestroy: !d.isProduction,
       name: d.resourceName("soundkit-recordings"),
     };
   })
-);
+).pipe(RemovalPolicy.retain(Effect.map(deployment, (d) => d.isProduction)));
 
 // Existing media/recording S3 token pairs remain externally managed to avoid
 // rotating upload credentials during this rollout. The new analytics lake
