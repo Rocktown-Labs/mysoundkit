@@ -404,7 +404,7 @@ export function NewTrackScreen() {
     } catch {
       failWith(
         "details",
-        "Could not open your photo library. Check Photos access and try again."
+        "Couldn't open your photo library. Check Photos access and try again."
       );
     }
   };
@@ -552,7 +552,7 @@ export function NewTrackScreen() {
       return;
     }
     if (!master) {
-      failWith("assets", "Choose your master audio file to continue.");
+      failWith("assets", "Choose your audio file to continue.");
       return;
     }
     if (!cover) {
@@ -706,6 +706,7 @@ export function NewTrackScreen() {
       setCreatedSummary({
         coverUri: cover.uri,
         enrichLyrics,
+        formatLabel: masterExt || null,
         genre: resolvedGenre,
         isDraft: false,
         isPublic: release.isPublic,
@@ -761,8 +762,8 @@ export function NewTrackScreen() {
                 Sign in to upload music
               </Text>
               <Text style={[styles.signedOutText, { color: theme.mutedText }]}>
-                Sign in with your artist account to upload a master, add cover
-                artwork, and release your next track.
+                Sign in with your artist account to upload your audio, add cover
+                art, and release your next track.
               </Text>
               <Pressable
                 accessibilityRole="button"
@@ -806,7 +807,7 @@ export function NewTrackScreen() {
       },
       {
         completed: assetsComplete,
-        emptySubtitle: "Master audio and optional stems",
+        emptySubtitle: "Your audio file, plus optional stems",
         icon: "cloud-upload-outline",
         id: "assets",
         summary: master
@@ -1186,7 +1187,7 @@ export function NewTrackScreen() {
         <>
           <View style={styles.fieldBlock}>
             <Text style={[styles.fieldLabel, { color: theme.mutedText }]}>
-              Master Audio <Text style={{ color: theme.destructive }}>*</Text>
+              Track audio <Text style={{ color: theme.destructive }}>*</Text>
             </Text>
             {master ? (
               <View
@@ -1238,7 +1239,7 @@ export function NewTrackScreen() {
                   </Text>
                 </View>
                 <Pressable
-                  accessibilityLabel="Replace master audio"
+                  accessibilityLabel="Replace track audio"
                   accessibilityRole="button"
                   hitSlop={8}
                   onPress={() => void pickMaster()}
@@ -1472,7 +1473,7 @@ export function NewTrackScreen() {
               Release Timing
             </Text>
             {renderRadioCard({
-              description: "Publish as soon as processing finishes.",
+              description: "Publish as soon as your track is ready.",
               label: "Release now",
               onPress: () => setReleaseMode("asap"),
               selected: releaseMode === "asap",
@@ -1569,7 +1570,7 @@ export function NewTrackScreen() {
                 >
                   {payoutsReady
                     ? `Fans can buy this track for $${SINGLE_TRACK_PRICE_USD.toFixed(2)}.`
-                    : "Set up payouts to sell your music."}
+                    : "Set up payouts before you can sell this track."}
                 </Text>
                 {payoutsReady ? null : (
                   <Pressable
@@ -1584,7 +1585,7 @@ export function NewTrackScreen() {
                     <Text
                       style={[styles.settingLink, { color: theme.primary }]}
                     >
-                      Payout settings
+                      Set up payouts
                     </Text>
                   </Pressable>
                 )}
@@ -1712,7 +1713,7 @@ export function NewTrackScreen() {
 
           {renderToggleRow({
             accessibilityLabel: "Auto lyrics and stems",
-            description: "Generate timed lyrics and stems automatically.",
+            description: "Included free on every plan.",
             label: "Auto lyrics & stems",
             onValueChange: setEnrichLyrics,
             value: enrichLyrics,

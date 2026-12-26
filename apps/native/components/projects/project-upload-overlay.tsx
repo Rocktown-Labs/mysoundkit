@@ -91,7 +91,7 @@ const STAGE_ORDER: readonly {
   ],
   resolveProjectSubtitle = (created: CreatedProjectSummary) => {
     if (!created.isListed) {
-      return "Saved as an unlisted project.";
+      return "Your project is saved and hidden from public listings.";
     }
     if (created.isScheduled && created.scheduledLabel) {
       return `Scheduled for ${created.scheduledLabel}.`;
@@ -412,7 +412,7 @@ export function ProjectUploadOverlay({
                 <Text
                   style={[styles.secondaryButtonText, { color: theme.text }]}
                 >
-                  Back to Form
+                  Back to form
                 </Text>
               </Pressable>
             </View>

@@ -423,7 +423,7 @@ export function NewProjectScreen() {
     } catch {
       failWith(
         "identity",
-        "Could not open your photo library. Check Photos access and try again."
+        "Couldn't open your photo library. Check Photos access and try again."
       );
     }
   };
@@ -482,7 +482,7 @@ export function NewProjectScreen() {
       clearError();
       void Haptics.selectionAsync();
     } catch {
-      failWith("tracks", "Could not open your files. Please try again.");
+      failWith("tracks", "Couldn't open your files. Please try again.");
     }
   };
 
@@ -676,7 +676,7 @@ export function NewProjectScreen() {
 
         if (projectTracks.length < newTracks.length) {
           setErrorMessage(
-            "We couldn't find the new project tracks to upload. Please try again."
+            "We couldn't find the tracks you added. Please try again."
           );
           setStage("error");
           void Haptics.notificationAsync(
@@ -1250,7 +1250,7 @@ export function NewProjectScreen() {
             <Text style={[styles.helperText, { color: theme.mutedText }]}>
               {projectType === "ep"
                 ? "An EP holds 2 to 7 tracks and up to 35 minutes. Choose Mixtape or Album for anything longer."
-                : "Albums, mixtapes, and singles have no track count or runtime limit."}
+                : "Albums, mixtapes, and singles have no track count or length limit."}
             </Text>
           </View>
 
@@ -1451,7 +1451,7 @@ export function NewProjectScreen() {
 
           <View style={styles.fieldBlock}>
             <Pressable
-              accessibilityLabel="Add From Your Library"
+              accessibilityLabel="Add from your library"
               accessibilityRole="button"
               accessibilityState={{ expanded: libraryOpen }}
               onPress={() => {
@@ -1473,7 +1473,7 @@ export function NewProjectScreen() {
                 size={17}
               />
               <Text style={[styles.libraryToggleText, { color: theme.text }]}>
-                Add From Your Library
+                Add from your library
               </Text>
               {selectedTrackIds.length > 0 ? (
                 <View
@@ -1523,7 +1523,7 @@ export function NewProjectScreen() {
                       { color: theme.destructive },
                     ]}
                   >
-                    Failed to load your library tracks.
+                    Couldn&apos;t load your tracks.
                   </Text>
                 ) : null}
                 {!tracksQuery.isLoading &&
@@ -1535,7 +1535,7 @@ export function NewProjectScreen() {
                       { color: theme.mutedText },
                     ]}
                   >
-                    No previous uploads found in your library.
+                    No tracks in your library yet.
                   </Text>
                 ) : null}
                 {libraryTracks.map((track) => {
@@ -1624,10 +1624,10 @@ export function NewProjectScreen() {
               {projectType === "ep"
                 ? `${totalTrackCount} of ${EP_LIMITS.maxTracks} tracks · ${
                     hasUnknownDuration
-                      ? `runtime pending (${formatRuntimeMs(totalRuntimeMs)} known)`
+                      ? `length pending (${formatRuntimeMs(totalRuntimeMs)} so far)`
                       : `${formatRuntimeMs(totalRuntimeMs)} of ${formatRuntimeMs(EP_LIMITS.maxRuntimeMs)}`
                   }`
-                : `${totalTrackCount} ${totalTrackCount === 1 ? "track" : "tracks"} selected · Minimum ${MIN_PROJECT_TRACKS} required`}
+                : `${totalTrackCount} ${totalTrackCount === 1 ? "track" : "tracks"} selected · At least ${MIN_PROJECT_TRACKS} required`}
             </Text>
             {projectType === "ep" && epLimitIssue ? (
               <Text style={[styles.helperText, { color: theme.destructive }]}>
@@ -1696,7 +1696,7 @@ export function NewProjectScreen() {
               selected: isListed,
             })}
             {renderRadioCard({
-              description: "Keep private while you build.",
+              description: "Hide from public listings while you build.",
               label: "Unlisted",
               onPress: () => setVisibility("unlisted"),
               selected: !isListed,

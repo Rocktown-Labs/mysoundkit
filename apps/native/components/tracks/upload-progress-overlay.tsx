@@ -27,6 +27,7 @@ export type TrackSubmitStage =
 export interface CreatedTrackSummary {
   readonly coverUri: string | null;
   readonly enrichLyrics: boolean;
+  readonly formatLabel: string | null;
   readonly genre: string;
   readonly isDraft: boolean;
   readonly isPublic: boolean;
@@ -84,15 +85,12 @@ const STAGE_ORDER: readonly {
   },
   resolveCompleteSubtitle = (created: CreatedTrackSummary) => {
     if (created.isDraft) {
-      return "Your track is saved as a private draft.";
+      return "Your track is saved. You can finish it whenever you're ready.";
     }
     if (created.isScheduled && created.scheduledLabel) {
       return `Your track is saved and scheduled for ${created.scheduledLabel}.`;
     }
-    if (created.enrichLyrics) {
-      return "Your track is saved and ready to play. Lyrics and stems finish in the background.";
-    }
-    return "Your track is saved and ready to play.";
+    return "Your track is saved and ready to play. It will be available to listeners shortly.";
   },
   resolveStatusBadge = (created: CreatedTrackSummary) => {
     if (created.isDraft) {
@@ -260,7 +258,9 @@ export function TrackUploadOverlay({
                   numberOfLines={1}
                   style={[styles.summaryGenre, { color: theme.mutedText }]}
                 >
-                  {created.genre}
+                  {created.formatLabel
+                    ? `${created.genre} · ${created.formatLabel}`
+                    : created.genre}
                 </Text>
                 <View style={styles.badgeRow}>
                   <View
@@ -304,6 +304,13 @@ export function TrackUploadOverlay({
                 </View>
               </View>
             </View>
+
+            {created.enrichLyrics && !created.isDraft ? (
+              <Text style={[styles.completeNote, { color: theme.mutedText }]}>
+                Lyrics and stems finish in the background. You can leave this
+                screen.
+              </Text>
+            ) : null}
 
             <View style={styles.actions}>
               <Pressable
@@ -452,7 +459,7 @@ export function TrackUploadOverlay({
                 <Text
                   style={[styles.secondaryButtonText, { color: theme.text }]}
                 >
-                  Back to Form
+                  Back to form
                 </Text>
               </Pressable>
             </View>
@@ -623,6 +630,7 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
   },
   completeHeaderText: { flex: 1, gap: 3 },
+  completeNote: { fontSize: 12, lineHeight: 17, textAlign: "center" },
   completeSubtitle: { fontSize: 12.5, lineHeight: 18 },
   completeTitle: { fontSize: 20, fontWeight: "800", letterSpacing: -0.4 },
   iconTile: {
