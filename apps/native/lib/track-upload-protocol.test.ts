@@ -114,6 +114,14 @@ describe("native track upload protocol", () => {
         partSize: 200,
       })
     ).toEqual({ end: 250, start: 200 });
+    // Better Upload omits per-part sizes, so the multipart partSize applies.
+    expect(
+      getUploadPartRange({
+        fileSize: 500,
+        part: { partNumber: 2 },
+        partSize: 200,
+      })
+    ).toEqual({ end: 400, start: 200 });
   });
 
   it("builds and normalizes the multipart completion XML", () => {
@@ -152,6 +160,100 @@ describe("native track upload protocol", () => {
         title: "Paid",
       })
     ).toMatchObject({ price: 1.29, priceCents: 129 });
+  });
+
+  it("passes credits, description, downloads, and sales fields into the track payload", () => {
+    const body = buildCreateTrackBody({
+      collaborators: [
+        {
+          alsoCreditAsWriter: true,
+          displayName: "Nia Rivers",
+          inviteEmail: "nia@example.com",
+          role: "artist",
+          splitBps: 5000,
+          userId: "user-1",
+        },
+        {
+          displayName: "Studio Friend",
+          role: "producer",
+        },
+      ],
+      description: "  Late night drive record.  ",
+      downloadsAllowed: true,
+      downloadsRequireFirstPlay: true,
+      downloadsRequirePurchase: true,
+      exclusiveUntil: new Date("2027-03-01T00:00:00.000Z"),
+      genre: "R&B/Soul",
+      isForSale: true,
+      isrc: " USRC17607839 ",
+      listeningAccess: "premium_or_purchased",
+      streamingLinks: {
+        appleMusic: " https://music.apple.com/us/album/1 ",
+        spotify: "",
+        youtube: "https://youtube.com/watch?v=abc",
+      },
+      title: "Midnight Drive",
+    });
+
+    expect(body).toMatchObject({
+      collaborators: [
+        {
+          alsoCreditAsWriter: true,
+          inviteEmail: "nia@example.com",
+          name: "Nia Rivers",
+          role: "artist",
+          splitBps: 5000,
+          userId: "user-1",
+        },
+        { name: "Studio Friend", role: "producer" },
+      ],
+      description: "Late night drive record.",
+      downloadsAllowed: true,
+      downloadsRequireFirstPlay: false,
+      downloadsRequirePurchase: true,
+      exclusiveUntil: "2027-03-01T00:00:00.000Z",
+      isForSale: true,
+      isrc: "USRC17607839",
+      listeningAccess: "premium_or_purchased",
+      price: 1.29,
+      priceCents: 129,
+      streamingLinks: {
+        appleMusic: "https://music.apple.com/us/album/1",
+        youtube: "https://youtube.com/watch?v=abc",
+      },
+    });
+    expect(body.collaborators[1]).not.toHaveProperty("splitBps");
+  });
+
+  it("enforces download toggle coupling and omits empty optional fields", () => {
+    const body = buildCreateTrackBody({
+      description: "   ",
+      downloadsAllowed: false,
+      downloadsRequireFirstPlay: true,
+      downloadsRequirePurchase: true,
+      exclusiveUntil: "",
+      genre: "Pop",
+      isForSale: false,
+      isrc: " ",
+      listeningAccess: "public",
+      streamingLinks: { appleMusic: "", spotify: " ", youtube: "" },
+      title: "Quiet",
+    });
+
+    expect(body).toMatchObject({
+      collaborators: [],
+      downloadsAllowed: false,
+      downloadsRequireFirstPlay: false,
+      downloadsRequirePurchase: false,
+      isForSale: false,
+      listeningAccess: "public",
+      streamingLinks: {},
+    });
+    expect(body).not.toHaveProperty("description");
+    expect(body).not.toHaveProperty("isrc");
+    expect(body).not.toHaveProperty("exclusiveUntil");
+    expect(body).not.toHaveProperty("price");
+    expect(body).not.toHaveProperty("priceCents");
   });
 
   it("maps release plans the same way as the web form", () => {

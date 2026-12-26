@@ -13,7 +13,7 @@
  */
 import { File as ExpoFile } from "expo-file-system";
 
-import { API_V1_URL } from "./api";
+import { API_V1_URL, MEDIA_UPLOAD_URL } from "./api";
 import { authenticatedFetch } from "./authenticated-fetch";
 import {
   buildCompleteMultipartXml,
@@ -37,16 +37,24 @@ export interface UploadedTrackFile {
   readonly type: string;
 }
 
-export interface UploadTrackFileOptions {
+interface BaseUploadTrackFileOptions {
   readonly file: UploadFileDescriptor;
-  readonly metadata?: Record<string, unknown>;
   readonly onProgress?: (fraction: number) => void;
-  readonly route: TrackUploadRoute;
   readonly signal?: AbortSignal;
 }
 
+export type UploadTrackFileOptions =
+  | (BaseUploadTrackFileOptions & {
+      readonly metadata?: undefined;
+      readonly route: "media";
+    })
+  | (BaseUploadTrackFileOptions & {
+      readonly metadata: { readonly trackId: string };
+      readonly route: "track-source";
+    });
+
 const UPLOAD_ROUTE_URLS: Record<TrackUploadRoute, string> = {
-    media: `${API_V1_URL}/uploads/media`,
+    media: MEDIA_UPLOAD_URL,
     "track-source": `${API_V1_URL}/uploads/track-source`,
   },
   clampProgress = (value: number) =>
@@ -244,7 +252,9 @@ const putFileWithProgress = async ({
       return;
     }
 
-    await fetch(target.abortSignedUrl, { method: "DELETE" }).catch(undefined);
+    await fetch(target.abortSignedUrl, { method: "DELETE" }).catch(
+      () => undefined
+    );
   },
   uploadMultipartTarget = async ({
     file,

@@ -169,12 +169,13 @@ export const getUploadPartRange = ({
   partSize,
 }: {
   fileSize: number;
-  part: { partNumber: number; size: number };
+  part: { partNumber: number; size?: number };
   partSize: number;
 }) => {
-  const start = (part.partNumber - 1) * partSize;
+  const start = (part.partNumber - 1) * partSize,
+    partLength = part.size && part.size > 0 ? part.size : partSize;
 
-  return { end: Math.min(start + part.size, fileSize), start };
+  return { end: Math.min(start + partLength, fileSize), start };
 };
 
 /** R2 returns ETags with quotes; the CompleteMultipartUpload XML wants them bare. */
@@ -265,6 +266,76 @@ export const OPTIONAL_AUDIO_COMPONENTS: readonly {
 /** Single-track download price, matching web `SINGLE_PRICE_USD`. */
 export const SINGLE_TRACK_PRICE_USD = 1.29;
 
+export type TrackListeningAccess = "public" | "premium_or_purchased";
+export type TrackCreditRole = "artist" | "producer" | "songwriter";
+
+export interface TrackCreditInput {
+  readonly alsoCreditAsWriter?: boolean;
+  readonly displayName: string;
+  readonly inviteEmail?: string;
+  readonly role: TrackCreditRole;
+  readonly splitBps?: number;
+  readonly userId?: string;
+}
+
+export interface TrackStreamingLinksInput {
+  readonly appleMusic?: string;
+  readonly spotify?: string;
+  readonly youtube?: string;
+}
+
+const trimmedOrUndefined = (value?: null | string) => {
+  const trimmed = value?.trim();
+
+  return trimmed || undefined;
+};
+
+/** Drops blank streaming URLs so the API only stores links the artist entered. */
+export const normalizeStreamingLinks = (
+  links?: TrackStreamingLinksInput
+): TrackStreamingLinksInput => {
+  const appleMusic = trimmedOrUndefined(links?.appleMusic),
+    spotify = trimmedOrUndefined(links?.spotify),
+    youtube = trimmedOrUndefined(links?.youtube);
+
+  return {
+    ...(appleMusic ? { appleMusic } : {}),
+    ...(spotify ? { spotify } : {}),
+    ...(youtube ? { youtube } : {}),
+  };
+};
+
+/** Converts editor credit rows into the API's collaborator payload. */
+export const buildCollaboratorPayload = (
+  credits: readonly TrackCreditInput[]
+) =>
+  credits.map((credit) => {
+    const inviteEmail = trimmedOrUndefined(credit.inviteEmail);
+
+    return {
+      ...(credit.alsoCreditAsWriter === undefined
+        ? {}
+        : { alsoCreditAsWriter: credit.alsoCreditAsWriter }),
+      ...(inviteEmail ? { inviteEmail } : {}),
+      name: credit.displayName.trim(),
+      role: credit.role,
+      ...(credit.splitBps === undefined ? {} : { splitBps: credit.splitBps }),
+      ...(credit.userId ? { userId: credit.userId } : {}),
+    };
+  });
+
+export const normalizeExclusiveUntil = (
+  value?: Date | null | string
+): string | undefined => {
+  if (!value) {
+    return undefined;
+  }
+
+  const date = value instanceof Date ? value : new Date(value);
+
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+};
+
 export interface TrackReleasePlan {
   readonly isPublic: boolean;
   readonly productionStatus: "complete" | "demo";
@@ -315,37 +386,67 @@ export interface TrackDraftPayload {
 
 /** Body for `POST /v1/tracks` — always creates a private draft first, as web does. */
 export const buildCreateTrackBody = ({
+  collaborators = [],
+  description,
+  downloadsAllowed = true,
+  downloadsRequireFirstPlay = true,
+  downloadsRequirePurchase = false,
+  exclusiveUntil,
   genre,
   isForSale,
+  isrc,
+  listeningAccess = "public",
+  streamingLinks,
   title,
 }: {
+  collaborators?: readonly TrackCreditInput[];
+  description?: null | string;
+  downloadsAllowed?: boolean;
+  downloadsRequireFirstPlay?: boolean;
+  downloadsRequirePurchase?: boolean;
+  exclusiveUntil?: Date | null | string;
   genre: string;
   isForSale: boolean;
+  isrc?: null | string;
+  listeningAccess?: TrackListeningAccess;
+  streamingLinks?: TrackStreamingLinksInput;
   title: string;
-}) => ({
-  assetIds: [] as string[],
-  catalogItemType: "single" as const,
-  collaborators: [],
-  downloadsAllowed: true,
-  downloadsRequireFirstPlay: true,
-  downloadsRequirePurchase: false,
-  genre,
-  isForSale,
-  isOpenVerse: false,
-  isPublic: false,
-  listeningAccess: "public" as const,
-  ...(isForSale
-    ? {
-        price: SINGLE_TRACK_PRICE_USD,
-        priceCents: Math.round(SINGLE_TRACK_PRICE_USD * 100),
-      }
-    : {}),
-  productionStatus: "demo" as const,
-  purchaseMode: "digital_download" as const,
-  releaseStrategy: "private" as const,
-  streamingLinks: {},
-  title,
-});
+}) => {
+  const requirePurchase = downloadsAllowed && downloadsRequirePurchase,
+    requireFirstPlay =
+      downloadsAllowed && !requirePurchase && downloadsRequireFirstPlay,
+    cleanDescription = trimmedOrUndefined(description),
+    cleanIsrc = trimmedOrUndefined(isrc),
+    exclusiveUntilIso = normalizeExclusiveUntil(exclusiveUntil);
+
+  return {
+    assetIds: [] as string[],
+    catalogItemType: "single" as const,
+    collaborators: buildCollaboratorPayload(collaborators),
+    ...(cleanDescription ? { description: cleanDescription } : {}),
+    downloadsAllowed,
+    downloadsRequireFirstPlay: requireFirstPlay,
+    downloadsRequirePurchase: requirePurchase,
+    ...(exclusiveUntilIso ? { exclusiveUntil: exclusiveUntilIso } : {}),
+    genre,
+    isForSale,
+    isOpenVerse: false,
+    isPublic: false,
+    ...(cleanIsrc ? { isrc: cleanIsrc } : {}),
+    listeningAccess,
+    ...(isForSale
+      ? {
+          price: SINGLE_TRACK_PRICE_USD,
+          priceCents: Math.round(SINGLE_TRACK_PRICE_USD * 100),
+        }
+      : {}),
+    productionStatus: "demo" as const,
+    purchaseMode: "digital_download" as const,
+    releaseStrategy: "private" as const,
+    streamingLinks: normalizeStreamingLinks(streamingLinks),
+    title,
+  };
+};
 
 export interface FinalizeAssetUpload {
   readonly assetKind: "cover_art" | "master" | OptionalAudioComponentKind;

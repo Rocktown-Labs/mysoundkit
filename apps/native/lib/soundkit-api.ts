@@ -77,6 +77,10 @@ const artistGet = apiClient.v1.artists[":username"].$get,
   meProfilePatch = apiClient.v1.me.profile.$patch,
   networkGet = apiClient.v1.network.index.$get,
   openVersesGet = apiClient.v1["open-verses"].index.$get,
+  peopleSearchGet = apiClient.v1.messages.people.$get,
+  projectCreatePost = apiClient.v1.projects.index.$post,
+  projectGet = apiClient.v1.projects[":projectId"].$get,
+  projectPatch = apiClient.v1.projects[":projectId"].$patch,
   projectsGet = apiClient.v1.projects.index.$get,
   publicProjectGet = apiClient.v1.projects.public[":projectId"].$get,
   publicProjectsGet = apiClient.v1.projects.public.$get,
@@ -169,6 +173,19 @@ export type BillingPortalResponse = InferResponseType<
 >;
 
 export type ProjectSummary = InferResponseType<typeof projectsGet, 200>[number];
+export type ProjectDashboardDetail = InferResponseType<typeof projectGet, 200>;
+export type CreateProjectBody = InferRequestType<
+  typeof projectCreatePost
+>["json"];
+export type CreatedProjectResponse = InferResponseType<
+  typeof projectCreatePost,
+  201
+>;
+export type UpdateProjectBody = InferRequestType<typeof projectPatch>["json"];
+export type PeopleSearchResult = InferResponseType<
+  typeof peopleSearchGet,
+  200
+>[number];
 export type CreateTrackBody = InferRequestType<typeof trackCreatePost>["json"];
 export type FinalizeTrackUploadBody = InferRequestType<
   typeof trackFinalizeUploadPost
@@ -843,6 +860,68 @@ export const useDashboardProjectsQuery = (enabled: boolean) =>
       rpcJson(await projectsGet()) as Promise<ProjectSummary[]>,
     queryKey: ["dashboard", "projects"],
   });
+
+export const usePeopleSearchQuery = (q: string) => {
+  const trimmed = q.trim();
+
+  return useQuery({
+    enabled: trimmed.length >= 2,
+    queryFn: async () =>
+      rpcJson(
+        await peopleSearchGet({ query: { limit: "8", q: trimmed } })
+      ) as Promise<PeopleSearchResult[]>,
+    queryKey: ["people", "search", trimmed],
+    staleTime: 30 * 1000,
+  });
+};
+
+export const fetchProjectDetail = async (
+  projectId: string
+): Promise<ProjectDashboardDetail> =>
+  rpcJson(
+    await projectGet({ param: { projectId } })
+  ) as Promise<ProjectDashboardDetail>;
+
+export const useCreateProjectMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (body: CreateProjectBody) =>
+      rpcJson(
+        await projectCreatePost({ json: body })
+      ) as Promise<CreatedProjectResponse>,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["dashboard", "projects"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard", "tracks"] }),
+        queryClient.invalidateQueries({ queryKey: ["me"] }),
+      ]);
+    },
+  });
+};
+
+export const useUpdateProjectMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      body,
+      projectId,
+    }: {
+      body: UpdateProjectBody;
+      projectId: string;
+    }) =>
+      rpcJson(
+        await projectPatch({ json: body, param: { projectId } })
+      ) as Promise<ProjectDashboardDetail>,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["dashboard", "projects"] }),
+        queryClient.invalidateQueries({ queryKey: ["me"] }),
+      ]);
+    },
+  });
+};
 
 export const useDashboardVideosQuery = (enabled: boolean) =>
   useQuery({

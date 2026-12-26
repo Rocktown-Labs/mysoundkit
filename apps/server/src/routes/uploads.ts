@@ -25,9 +25,14 @@ const app = new OpenAPIHono<AppEnv>(),
     "CLOUDFLARE_SECRET_ACCESS_KEY",
   ] as const;
 
-type UploadConfigKey = (typeof uploadConfigKeys)[number];
+type UploadConfigKey =
+  | (typeof uploadConfigKeys)[number]
+  | "BETTER_AUTH_SECRET"
+  | "CLOUDFLARE_R2_JURISDICTION"
+  | "UPLOAD_LOCAL_MODE"
+  | "UPLOAD_LOCAL_SECRET";
 
-const getEnvValue = (key: string) => {
+const getEnvValue = (key: UploadConfigKey) => {
     const value = (env as unknown as Record<string, unknown>)[key];
 
     return typeof value === "string" && value.length > 0 ? value : null;
@@ -465,7 +470,16 @@ const localUploadMaxFileSize = 1024 * 1024 * 1024 * 2,
       signature = token.slice(separator + 1),
       expected = await signLocalUploadPayload(payload, secret);
 
-    if (signature !== expected) {
+    if (signature.length !== expected.length) {
+      return null;
+    }
+    let mismatch = 0;
+    for (let index = 0; index < signature.length; index += 1) {
+      // Constant-time comparison avoids leaking signature timing.
+      // oxlint-disable-next-line no-bitwise, unicorn/prefer-code-point
+      mismatch |= signature.charCodeAt(index) ^ expected.charCodeAt(index);
+    }
+    if (mismatch !== 0) {
       return null;
     }
 
@@ -500,14 +514,17 @@ const localUploadMaxFileSize = 1024 * 1024 * 1024 * 2,
         ? fileType.startsWith(entry.slice(0, -1))
         : fileType === entry
     ),
-  localUploadError = (message: string, type = "invalid_request") =>
-    Response.json({ error: { message, type } }, { status: 400 }),
+  localUploadError = (
+    message: string,
+    type = "invalid_request",
+    status = 400
+  ) => Response.json({ error: { message, type } }, { status }),
   handleLocalUploadPresign = async (c: Context<AppEnv>, uploadPath: string) => {
     const config = localUploadRouteConfigs[uploadPath],
       secret = getLocalUploadSecret();
 
     if (!config || !secret) {
-      return localUploadError("Upload route not found.", "not_found");
+      return localUploadError("Upload route not found.", "not_found", 404);
     }
 
     let body: {
@@ -516,16 +533,23 @@ const localUploadMaxFileSize = 1024 * 1024 * 1024 * 2,
       route?: unknown;
     };
     try {
-      body = (await c.req.json()) as typeof body;
+      const parsed: unknown = await c.req.json();
+
+      body = (
+        typeof parsed === "object" && parsed !== null ? parsed : {}
+      ) as typeof body;
     } catch {
       return localUploadError("Invalid JSON body.");
     }
 
     if (body.route !== uploadPath.slice(1)) {
-      return localUploadError("Upload route not found.", "not_found");
+      return localUploadError("Upload route not found.", "not_found", 404);
     }
 
-    const files = Array.isArray(body.files) ? body.files : [];
+    const files = (Array.isArray(body.files) ? body.files : []).filter(
+      (file): file is { name?: unknown; size?: unknown; type?: unknown } =>
+        typeof file === "object" && file !== null
+    );
     if (files.length === 0) {
       return localUploadError("At least one file is required.");
     }
@@ -671,12 +695,16 @@ app.on("PUT", "/local-put/:token", async (c) => {
     return c.json({ message: "MEDIA_BUCKET binding is unavailable." }, 503);
   }
 
-  const body = await c.req.arrayBuffer(),
-    stored = await bucket.put(key, body, {
-      httpMetadata: {
-        contentType: c.req.header("content-type") || "application/octet-stream",
-      },
-    });
+  const { body } = c.req.raw;
+  if (!body) {
+    return c.json({ message: "Upload body is missing." }, 400);
+  }
+
+  const stored = await bucket.put(key, body, {
+    httpMetadata: {
+      contentType: c.req.header("content-type") || "application/octet-stream",
+    },
+  });
 
   if (!stored) {
     return c.json({ message: "Upload could not be stored." }, 500);

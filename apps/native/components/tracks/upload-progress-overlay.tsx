@@ -1,5 +1,5 @@
-/* oxlint-disable one-var, sort-vars, no-nested-ternary */
-/* eslint-disable one-var, sort-vars, no-nested-ternary */
+/* oxlint-disable one-var, sort-vars, no-nested-ternary, complexity */
+/* eslint-disable one-var, sort-vars, no-nested-ternary, complexity */
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import {
@@ -11,6 +11,8 @@ import {
   View,
 } from "react-native";
 
+import { useAudioPlayerContext } from "@/contexts/audio-player-context";
+import type { PlayerTrack } from "@/contexts/audio-player-context";
 import { NAV_THEME } from "@/lib/constants";
 import { useColorScheme } from "@/lib/use-color-scheme";
 
@@ -24,54 +26,82 @@ export type TrackSubmitStage =
 
 export interface CreatedTrackSummary {
   readonly coverUri: string | null;
+  readonly enrichLyrics: boolean;
   readonly genre: string;
+  readonly isDraft: boolean;
   readonly isPublic: boolean;
-  readonly masterName: string;
+  readonly isScheduled: boolean;
+  readonly masterUri: string | null;
   readonly masterSizeLabel: string;
-  readonly releaseLabel: string;
+  readonly playbackUrl: string | null;
+  readonly scheduledLabel: string | null;
   readonly title: string;
+  readonly trackId: string;
 }
+
+const resolvePlayOpacity = (enabled: boolean, pressed: boolean) => {
+  if (!enabled) {
+    return 0.5;
+  }
+
+  return pressed ? 0.85 : 1;
+};
 
 const STAGE_ORDER: readonly {
     readonly key: Exclude<TrackSubmitStage, "error" | "idle" | "settled">;
     readonly label: string;
   }[] = [
-    { key: "preparing", label: "Staging track files" },
-    { key: "uploading", label: "Uploading to storage" },
-    { key: "finalizing_upload", label: "Finalizing upload" },
+    { key: "preparing", label: "Prepare release" },
+    { key: "uploading", label: "Upload audio" },
+    { key: "finalizing_upload", label: "Finish setup" },
   ],
   getStageCopy = ({
     stage,
-    uploadCaption,
-    uploadPercent,
-    uploadTitle,
+    uploadFileName,
   }: {
     stage: TrackSubmitStage;
-    uploadCaption: string;
-    uploadPercent: number;
-    uploadTitle: string;
+    uploadFileName: string;
   }) => {
     if (stage === "preparing") {
       return {
-        caption: "Generating preview and staging media...",
-        title: "Preparing track files...",
+        caption: "Saving release details.",
+        title: "Preparing your track",
       };
     }
     if (stage === "uploading") {
       return {
-        caption:
-          uploadCaption ||
-          `Transferring audio directly to storage (${uploadPercent}%)...`,
-        title: uploadTitle || "Uploading master audio...",
+        caption: uploadFileName,
+        title: "Uploading audio",
       };
     }
     if (stage === "finalizing_upload") {
       return {
-        caption: "Registering audio assets...",
-        title: "Finalizing uploaded audio...",
+        caption: "Publishing to SoundKit.",
+        title: "Finishing up",
       };
     }
     return { caption: "", title: "" };
+  },
+  resolveCompleteSubtitle = (created: CreatedTrackSummary) => {
+    if (created.isDraft) {
+      return "Your track is saved as a private draft.";
+    }
+    if (created.isScheduled && created.scheduledLabel) {
+      return `Your track is saved and scheduled for ${created.scheduledLabel}.`;
+    }
+    if (created.enrichLyrics) {
+      return "Your track is saved and ready to play. Lyrics and stems finish in the background.";
+    }
+    return "Your track is saved and ready to play.";
+  },
+  resolveStatusBadge = (created: CreatedTrackSummary) => {
+    if (created.isDraft) {
+      return "Private draft";
+    }
+    if (created.isScheduled) {
+      return "Scheduled";
+    }
+    return "Live";
   };
 
 export function TrackUploadOverlay({
@@ -81,10 +111,11 @@ export function TrackUploadOverlay({
   onDone,
   onRetry,
   onUploadAnother,
+  onViewDetails,
   stage,
-  uploadCaption,
+  uploadFileName,
+  uploadFileSize,
   uploadPercent,
-  uploadTitle,
 }: {
   created: CreatedTrackSummary | null;
   errorMessage: string | null;
@@ -92,18 +123,52 @@ export function TrackUploadOverlay({
   onDone: () => void;
   onRetry: () => void;
   onUploadAnother: () => void;
+  onViewDetails: () => void;
   stage: TrackSubmitStage;
-  uploadCaption: string;
+  uploadFileName: string;
+  uploadFileSize: string;
   uploadPercent: number;
-  uploadTitle: string;
 }) {
   const { colorScheme } = useColorScheme(),
     theme = colorScheme === "dark" ? NAV_THEME.dark : NAV_THEME.light,
+    { currentTrack, isPlaying, pause, playTrack, resume } =
+      useAudioPlayerContext(),
     visible = stage !== "idle",
-    copy = getStageCopy({ stage, uploadCaption, uploadPercent, uploadTitle }),
+    copy = getStageCopy({ stage, uploadFileName }),
     activeStageIndex = STAGE_ORDER.findIndex((item) => item.key === stage),
-    isSettled = stage === "settled" && created,
-    isError = stage === "error";
+    isSettled = stage === "settled" && Boolean(created),
+    isError = stage === "error",
+    playbackSource = created?.playbackUrl || created?.masterUri || "",
+    playerTrack: PlayerTrack | null =
+      created && playbackSource
+        ? {
+            artist: "You",
+            cover: created.coverUri,
+            id: `uploaded-${created.trackId}`,
+            src: playbackSource,
+            title: created.title,
+          }
+        : null,
+    isCurrentUpload =
+      Boolean(playerTrack) && currentTrack?.id === playerTrack?.id,
+    isPlayingUpload = isCurrentUpload && isPlaying;
+
+  const handleTogglePlayback = () => {
+    if (!playerTrack) {
+      return;
+    }
+
+    if (isCurrentUpload) {
+      if (isPlaying) {
+        pause();
+      } else {
+        resume();
+      }
+      return;
+    }
+
+    playTrack(playerTrack, [playerTrack]);
+  };
 
   return (
     <Modal
@@ -111,6 +176,8 @@ export function TrackUploadOverlay({
       onRequestClose={() => {
         if (isError) {
           onDismissError();
+        } else if (isSettled) {
+          onDone();
         }
       }}
       statusBarTranslucent
@@ -125,21 +192,40 @@ export function TrackUploadOverlay({
               { backgroundColor: theme.card, borderColor: theme.border },
             ]}
           >
-            <View style={styles.successHeader}>
+            <View
+              style={[
+                styles.completeHeader,
+                { borderBottomColor: theme.border },
+              ]}
+            >
               <View style={styles.successIcon}>
-                <Ionicons color="#34D399" name="checkmark" size={26} />
+                <Ionicons color="#34D399" name="checkmark" size={22} />
               </View>
-              <View style={styles.successHeaderText}>
-                <Text style={[styles.cardTitleLeft, { color: theme.text }]}>
+              <View style={styles.completeHeaderText}>
+                <Text style={[styles.completeTitle, { color: theme.text }]}>
                   Upload complete
                 </Text>
                 <Text
-                  style={[styles.cardCaptionLeft, { color: theme.mutedText }]}
+                  style={[styles.completeSubtitle, { color: theme.mutedText }]}
                 >
-                  Your original master is saved and ready for you to hear.
-                  SoundKit is preparing the streaming version in the background.
+                  {resolveCompleteSubtitle(created)}
                 </Text>
               </View>
+              <Pressable
+                accessibilityLabel="Close and view your tracks"
+                accessibilityRole="button"
+                hitSlop={10}
+                onPress={onDone}
+                style={({ pressed }) => [
+                  styles.closeButton,
+                  {
+                    backgroundColor: pressed ? theme.secondary : "transparent",
+                    borderColor: theme.border,
+                  },
+                ]}
+              >
+                <Ionicons color={theme.mutedText} name="close" size={16} />
+              </Pressable>
             </View>
 
             <View
@@ -159,7 +245,7 @@ export function TrackUploadOverlay({
                   <Ionicons
                     color={theme.primary}
                     name="musical-notes"
-                    size={24}
+                    size={22}
                   />
                 </View>
               )}
@@ -170,7 +256,10 @@ export function TrackUploadOverlay({
                 >
                   {created.title}
                 </Text>
-                <Text style={[styles.summaryGenre, { color: theme.mutedText }]}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.summaryGenre, { color: theme.mutedText }]}
+                >
                   {created.genre}
                 </Text>
                 <View style={styles.badgeRow}>
@@ -178,9 +267,10 @@ export function TrackUploadOverlay({
                     style={[
                       styles.badge,
                       {
-                        backgroundColor: created.isPublic
-                          ? "rgba(184, 163, 255, 0.16)"
-                          : theme.secondary,
+                        backgroundColor:
+                          created.isDraft || created.isScheduled
+                            ? theme.secondary
+                            : "rgba(184, 163, 255, 0.16)",
                       },
                     ]}
                   >
@@ -188,56 +278,50 @@ export function TrackUploadOverlay({
                       style={[
                         styles.badgeText,
                         {
-                          color: created.isPublic
-                            ? theme.primary
-                            : theme.mutedText,
+                          color:
+                            created.isDraft || created.isScheduled
+                              ? theme.mutedText
+                              : theme.primary,
                         },
                       ]}
                     >
-                      {created.isPublic ? "Live / Public" : "Private draft"}
+                      {resolveStatusBadge(created)}
                     </Text>
                   </View>
                   <View
-                    style={[styles.badge, { backgroundColor: theme.secondary }]}
+                    style={[
+                      styles.badge,
+                      styles.sizeBadge,
+                      { borderColor: theme.border },
+                    ]}
                   >
                     <Text
                       style={[styles.badgeText, { color: theme.mutedText }]}
                     >
-                      {created.releaseLabel}
+                      {created.masterSizeLabel}
                     </Text>
                   </View>
                 </View>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.summaryFile, { color: theme.mutedText }]}
-                >
-                  {created.masterName} · {created.masterSizeLabel}
-                </Text>
               </View>
             </View>
-
-            <Text style={[styles.note, { color: theme.mutedText }]}>
-              Lyrics, stems, and the streaming master are generated
-              automatically in the background. You can leave this screen — your
-              upload is safe.
-            </Text>
 
             <View style={styles.actions}>
               <Pressable
                 accessibilityRole="button"
-                onPress={onDone}
+                disabled={!playerTrack}
+                onPress={handleTogglePlayback}
                 style={({ pressed }) => [
                   styles.primaryButton,
                   {
                     backgroundColor: theme.primary,
-                    opacity: pressed ? 0.85 : 1,
+                    opacity: resolvePlayOpacity(Boolean(playerTrack), pressed),
                   },
                 ]}
               >
                 <Ionicons
                   color={theme.primaryForeground}
-                  name="checkmark-circle"
-                  size={18}
+                  name={isPlayingUpload ? "pause" : "play"}
+                  size={17}
                 />
                 <Text
                   style={[
@@ -245,27 +329,56 @@ export function TrackUploadOverlay({
                     { color: theme.primaryForeground },
                   ]}
                 >
-                  Done
+                  {isPlayingUpload ? "Pause" : "Play Track"}
                 </Text>
               </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={onUploadAnother}
-                style={({ pressed }) => [
-                  styles.secondaryButton,
-                  {
-                    backgroundColor: pressed ? theme.secondary : "transparent",
-                    borderColor: theme.border,
-                  },
-                ]}
-              >
-                <Ionicons color={theme.text} name="add" size={16} />
-                <Text
-                  style={[styles.secondaryButtonText, { color: theme.text }]}
+
+              <View style={styles.secondaryRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onViewDetails}
+                  style={({ pressed }) => [
+                    styles.secondaryButton,
+                    {
+                      backgroundColor: pressed
+                        ? theme.secondary
+                        : "transparent",
+                      borderColor: theme.border,
+                    },
+                  ]}
                 >
-                  Upload Another
-                </Text>
-              </Pressable>
+                  <Ionicons
+                    color={theme.text}
+                    name="reader-outline"
+                    size={15}
+                  />
+                  <Text
+                    style={[styles.secondaryButtonText, { color: theme.text }]}
+                  >
+                    View Details
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onUploadAnother}
+                  style={({ pressed }) => [
+                    styles.secondaryButton,
+                    {
+                      backgroundColor: pressed
+                        ? theme.secondary
+                        : "transparent",
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <Ionicons color={theme.text} name="add" size={16} />
+                  <Text
+                    style={[styles.secondaryButtonText, { color: theme.text }]}
+                  >
+                    Upload Another
+                  </Text>
+                </Pressable>
+              </View>
             </View>
           </View>
         ) : isError ? (
@@ -292,11 +405,11 @@ export function TrackUploadOverlay({
                 />
               </View>
               <Text style={[styles.cardTitle, { color: theme.text }]}>
-                Upload didn&apos;t finish
+                Upload failed
               </Text>
               <Text style={[styles.cardCaption, { color: theme.mutedText }]}>
                 {errorMessage ??
-                  "Something went wrong while publishing your track. Your details are still here — try again."}
+                  "We couldn't finish uploading your track. Your details are saved, so you can try again."}
               </Text>
             </View>
             <View style={styles.actions}>
@@ -339,7 +452,7 @@ export function TrackUploadOverlay({
                 <Text
                   style={[styles.secondaryButtonText, { color: theme.text }]}
                 >
-                  Back to details
+                  Back to Form
                 </Text>
               </Pressable>
             </View>
@@ -348,29 +461,32 @@ export function TrackUploadOverlay({
           <View
             style={[
               styles.card,
-              styles.centerColumn,
               { backgroundColor: theme.card, borderColor: theme.border },
             ]}
           >
-            <View
-              style={[
-                styles.iconTile,
-                {
-                  backgroundColor: "rgba(184, 163, 255, 0.12)",
-                  borderColor: "rgba(184, 163, 255, 0.32)",
-                },
-              ]}
-            >
-              <ActivityIndicator color={theme.primary} size="large" />
-            </View>
-
             <View style={styles.centerColumn}>
-              <Text style={[styles.cardTitle, { color: theme.text }]}>
-                {copy.title}
-              </Text>
-              <Text style={[styles.cardCaption, { color: theme.mutedText }]}>
-                {copy.caption}
-              </Text>
+              <View
+                style={[
+                  styles.iconTile,
+                  {
+                    backgroundColor: "rgba(184, 163, 255, 0.12)",
+                    borderColor: "rgba(184, 163, 255, 0.32)",
+                  },
+                ]}
+              >
+                <ActivityIndicator color={theme.primary} size="large" />
+              </View>
+              <View style={styles.centerColumn}>
+                <Text style={[styles.cardTitle, { color: theme.text }]}>
+                  {copy.title}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.cardCaption, { color: theme.mutedText }]}
+                >
+                  {copy.caption}
+                </Text>
+              </View>
             </View>
 
             {stage === "uploading" ? (
@@ -395,12 +511,12 @@ export function TrackUploadOverlay({
                   <Text
                     style={[styles.progressLabel, { color: theme.primary }]}
                   >
-                    {uploadPercent}% uploaded
+                    {uploadPercent}%
                   </Text>
                   <Text
                     style={[styles.progressLabel, { color: theme.mutedText }]}
                   >
-                    Direct to storage
+                    {uploadFileSize}
                   </Text>
                 </View>
               </View>
@@ -414,29 +530,25 @@ export function TrackUploadOverlay({
             >
               {STAGE_ORDER.map((item, index) => {
                 const isDone =
-                    isSettled ||
-                    (activeStageIndex !== -1 && index < activeStageIndex),
-                  isActive = !isSettled && index === activeStageIndex;
+                    activeStageIndex !== -1 && index < activeStageIndex,
+                  isActive = index === activeStageIndex;
+                let iconColor: string = theme.mutedText;
+                let iconName:
+                  | "checkmark-circle"
+                  | "ellipse-outline"
+                  | "radio-button-on" = "ellipse-outline";
+
+                if (isDone) {
+                  iconColor = "#34D399";
+                  iconName = "checkmark-circle";
+                } else if (isActive) {
+                  iconColor = theme.primary;
+                  iconName = "radio-button-on";
+                }
 
                 return (
                   <View key={item.key} style={styles.stageRow}>
-                    <Ionicons
-                      color={
-                        isDone
-                          ? "#34D399"
-                          : isActive
-                            ? theme.primary
-                            : theme.mutedText
-                      }
-                      name={
-                        isDone
-                          ? "checkmark-circle"
-                          : isActive
-                            ? "radio-button-on"
-                            : "ellipse-outline"
-                      }
-                      size={16}
-                    />
+                    <Ionicons color={iconColor} name={iconName} size={16} />
                     <Text
                       style={[
                         styles.stageLabel,
@@ -488,15 +600,31 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   cardCaption: { fontSize: 13, lineHeight: 19, textAlign: "center" },
-  cardCaptionLeft: { fontSize: 12.5, lineHeight: 18, marginTop: 4 },
   cardTitle: {
     fontSize: 21,
     fontWeight: "800",
     letterSpacing: -0.4,
     textAlign: "center",
   },
-  cardTitleLeft: { fontSize: 20, fontWeight: "800", letterSpacing: -0.4 },
   centerColumn: { alignItems: "center", gap: 12 },
+  closeButton: {
+    alignItems: "center",
+    borderRadius: 999,
+    borderWidth: 1,
+    height: 30,
+    justifyContent: "center",
+    width: 30,
+  },
+  completeHeader: {
+    alignItems: "flex-start",
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    paddingBottom: 14,
+  },
+  completeHeaderText: { flex: 1, gap: 3 },
+  completeSubtitle: { fontSize: 12.5, lineHeight: 18 },
+  completeTitle: { fontSize: 20, fontWeight: "800", letterSpacing: -0.4 },
   iconTile: {
     alignItems: "center",
     borderRadius: 20,
@@ -505,14 +633,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 68,
   },
-  note: { fontSize: 12, lineHeight: 17, textAlign: "center" },
   primaryButton: {
     alignItems: "center",
     borderRadius: 14,
     flexDirection: "row",
     gap: 8,
     justifyContent: "center",
-    paddingVertical: 15,
+    paddingVertical: 14,
   },
   primaryButtonText: { fontSize: 15, fontWeight: "800" },
   progressBlock: { gap: 8, width: "100%" },
@@ -529,12 +656,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 14,
     borderWidth: 1,
+    flex: 1,
     flexDirection: "row",
-    gap: 8,
+    gap: 7,
     justifyContent: "center",
     paddingVertical: 13,
   },
-  secondaryButtonText: { fontSize: 14, fontWeight: "700" },
+  secondaryButtonText: { fontSize: 13, fontWeight: "700" },
+  secondaryRow: { flexDirection: "row", gap: 10 },
+  sizeBadge: { borderWidth: 1 },
   stageLabel: { flex: 1, fontSize: 13 },
   stageList: {
     borderRadius: 16,
@@ -545,25 +675,22 @@ const styles = StyleSheet.create({
   },
   stageRow: { alignItems: "center", flexDirection: "row", gap: 9 },
   stageState: { fontSize: 10.5, fontWeight: "700", letterSpacing: 0.3 },
-  successHeader: { alignItems: "flex-start", flexDirection: "row", gap: 12 },
-  successHeaderText: { flex: 1 },
   successIcon: {
     alignItems: "center",
     backgroundColor: "rgba(52, 211, 153, 0.12)",
     borderColor: "rgba(52, 211, 153, 0.35)",
     borderRadius: 999,
     borderWidth: 1,
-    height: 48,
+    height: 42,
     justifyContent: "center",
-    width: 48,
+    width: 42,
   },
-  summaryCover: { borderRadius: 14, height: 74, width: 74 },
+  summaryCover: { borderRadius: 12, height: 64, width: 64 },
   summaryCoverEmpty: {
     alignItems: "center",
     backgroundColor: "rgba(184, 163, 255, 0.12)",
     justifyContent: "center",
   },
-  summaryFile: { fontSize: 11, marginTop: 6 },
   summaryGenre: { fontSize: 12, marginTop: 2 },
   summaryRow: {
     alignItems: "center",
