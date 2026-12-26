@@ -53,6 +53,7 @@ import {
   buildCreateTrackBody,
   buildFinalizeUploadBody,
   formatFileSize,
+  resolveGenreOption,
   resolveTrackReleasePlan,
 } from "@/lib/track-upload-protocol";
 import type {
@@ -251,6 +252,7 @@ export function NewTrackScreen() {
 
       return unique.length > 0 ? unique : [...TRACK_GENRES];
     }, [genresQuery.data]),
+    resolvedGenre = resolveGenreOption(genre, genreOptions),
     stepIndex = step ? STEP_IDS.indexOf(step) : -1,
     stepNumber = stepIndex >= 0 ? stepIndex + 1 : lastStepNumber,
     selectedOptionalKinds = OPTIONAL_AUDIO_COMPONENTS.filter((component) =>
@@ -452,7 +454,7 @@ export function NewTrackScreen() {
       downloadsRequireFirstPlay,
       downloadsRequirePurchase,
       exclusiveUntil,
-      genre,
+      genre: resolvedGenre,
       isForSale,
       isrc,
       listeningAccess,
@@ -663,7 +665,7 @@ export function NewTrackScreen() {
       setCreatedSummary({
         coverUri: cover.uri,
         enrichLyrics,
-        genre,
+        genre: resolvedGenre,
         isDraft: false,
         isPublic: release.isPublic,
         isScheduled,
@@ -758,7 +760,7 @@ export function NewTrackScreen() {
         emptySubtitle: "Cover art, title, and genre",
         icon: "musical-notes-outline",
         id: "details",
-        summary: detailsComplete ? `${title.trim()} · ${genre}` : null,
+        summary: detailsComplete ? `${title.trim()} · ${resolvedGenre}` : null,
         title: "Track Details",
       },
       {
@@ -1067,7 +1069,7 @@ export function NewTrackScreen() {
             </Text>
             <View style={styles.chipWrap}>
               {genreOptions.map((item) => {
-                const selected = item === genre;
+                const selected = item === resolvedGenre;
 
                 return (
                   <Pressable
@@ -2241,8 +2243,8 @@ const styles = StyleSheet.create({
   },
   flex: { flex: 1 },
   footerActions: { gap: 10 },
-  footerBack: { flex: 1, paddingVertical: 14 },
-  footerNext: { flex: 1.5, paddingVertical: 15 },
+  footerBack: { minWidth: 88, paddingHorizontal: 18, paddingVertical: 14 },
+  footerNext: { flex: 1, paddingHorizontal: 16, paddingVertical: 15 },
   footerRow: { flexDirection: "row", gap: 10 },
   fullWidth: { width: "100%" },
   headerRow: {

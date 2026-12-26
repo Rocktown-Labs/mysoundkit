@@ -224,6 +224,43 @@ export type TrackGenre = (typeof TRACK_GENRES)[number];
 
 export const DEFAULT_TRACK_GENRE: TrackGenre = "Hip-Hop/Rap";
 
+/**
+ * Picks the genre option that matches a preferred genre (exact, ignoring case,
+ * then a slash-delimited prefix such as "Hip-Hop/Rap" -> "Hip-Hop") so the
+ * selected chip, the collapsed summary, and the saved payload always agree.
+ * Falls back to the first available option when nothing matches.
+ */
+export const resolveGenreOption = (
+  preferred: null | string | undefined,
+  options: readonly string[]
+): string => {
+  const cleaned = preferred?.trim() ?? "";
+
+  if (options.length === 0) {
+    return cleaned || DEFAULT_TRACK_GENRE;
+  }
+
+  const normalized = cleaned.toLowerCase();
+
+  if (!normalized) {
+    return options[0];
+  }
+
+  const [base] = normalized.split("/");
+  const match = options.find((option) => {
+    const candidate = option.trim().toLowerCase();
+
+    return (
+      candidate === normalized ||
+      candidate === base ||
+      candidate.startsWith(`${base}/`) ||
+      base.startsWith(`${candidate}/`)
+    );
+  });
+
+  return match ?? options[0];
+};
+
 export type OptionalAudioComponentKind =
   | "instrumental"
   | "stems"

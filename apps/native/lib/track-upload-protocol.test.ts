@@ -9,6 +9,7 @@ import {
   getUploadPartRange,
   normalizeEtag,
   parseSignedUploadResponse,
+  resolveGenreOption,
   resolveTrackReleasePlan,
 } from "./track-upload-protocol";
 
@@ -335,5 +336,27 @@ describe("native track upload protocol", () => {
       releaseStrategy: "publish_when_ready",
       requireCoverArt: true,
     });
+  });
+});
+
+describe("native genre reconciliation", () => {
+  const serverOptions = ["Electronic", "Hip-Hop", "Pop", "Rock"];
+
+  it("matches the slash-prefixed server option for the default genre", () => {
+    expect(resolveGenreOption("Hip-Hop/Rap", serverOptions)).toBe("Hip-Hop");
+  });
+
+  it("keeps an exact selection regardless of case", () => {
+    expect(resolveGenreOption("pop", serverOptions)).toBe("Pop");
+    expect(resolveGenreOption("Rock", serverOptions)).toBe("Rock");
+  });
+
+  it("falls back to the first available option when nothing matches", () => {
+    expect(resolveGenreOption("Polka", serverOptions)).toBe("Electronic");
+    expect(resolveGenreOption("", serverOptions)).toBe("Electronic");
+  });
+
+  it("uses the built-in genre list when the server list is empty", () => {
+    expect(resolveGenreOption("Hip-Hop/Rap", [])).toBe("Hip-Hop/Rap");
   });
 });

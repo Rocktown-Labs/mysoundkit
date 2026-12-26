@@ -464,7 +464,7 @@ export function CreditsEditor({
                       onChangeText={(nextValue) =>
                         updateSplit(index, nextValue)
                       }
-                      placeholder="%"
+                      placeholder="0"
                       placeholderTextColor={theme.mutedText}
                       selectionColor={theme.primary}
                       style={[

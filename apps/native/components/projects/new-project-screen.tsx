@@ -70,6 +70,7 @@ import {
   TRACK_GENRES,
   buildFinalizeUploadBody,
   formatFileSize,
+  resolveGenreOption,
 } from "@/lib/track-upload-protocol";
 import type { TrackListeningAccess } from "@/lib/track-upload-protocol";
 import { useColorScheme } from "@/lib/use-color-scheme";
@@ -235,6 +236,7 @@ export function NewProjectScreen() {
 
       return unique.length > 0 ? unique : [...TRACK_GENRES];
     }, [genresQuery.data]),
+    resolvedGenre = resolveGenreOption(genre, genreOptions),
     isListed = visibility === "listed",
     isScheduledRelease = isListed && releaseMode === "scheduled",
     releaseState: ProjectReleaseState = resolveProjectReleaseState({
@@ -400,7 +402,7 @@ export function NewProjectScreen() {
             size,
             uri: asset.uri,
           },
-          genre,
+          genre: resolvedGenre,
           id: `new-track-${newTrackCounterRef.current}`,
           title: stripExtension(asset.name) || asset.name,
         });
@@ -539,12 +541,12 @@ export function NewProjectScreen() {
             collaborators: credits,
             coverObjectKey: coverKey,
             description: trimmedDescription,
-            genre,
+            genre: resolvedGenre,
             isForSale: sellProject,
             listeningAccess,
             newTracks: newTracks.map((track) => ({
               fileUri: track.file.uri,
-              genre: track.genre || genre,
+              genre: track.genre || resolvedGenre,
               title: track.title,
             })),
             physicalReleases: buildPhysicalReleases({
@@ -654,7 +656,7 @@ export function NewProjectScreen() {
           body: buildSettleProjectBody({
             coverObjectKey: pending.coverKey,
             description: trimmedDescription,
-            genre,
+            genre: resolvedGenre,
             includeReleaseRequest,
             projectType,
             release,
@@ -690,7 +692,7 @@ export function NewProjectScreen() {
 
       setCreatedSummary({
         coverUri: cover?.uri ?? null,
-        genre,
+        genre: resolvedGenre,
         id: pending.id,
         isListed: release.isListed,
         isScheduled,
@@ -922,31 +924,33 @@ export function NewProjectScreen() {
     nextLabel,
     onNext,
   }: {
-    backTo: ProjectStepId;
     backLabel?: string;
+    backTo?: ProjectStepId;
     disabled?: boolean;
     nextLabel: string;
     onNext: () => void;
   }) => (
     <View style={styles.footerRow}>
-      <Pressable
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={() => handleStepChange(backTo)}
-        style={({ pressed }) => [
-          styles.secondaryButton,
-          styles.footerBack,
-          {
-            backgroundColor: pressed ? theme.secondary : "transparent",
-            borderColor: theme.border,
-            opacity: busy ? 0.6 : 1,
-          },
-        ]}
-      >
-        <Text style={[styles.secondaryButtonText, { color: theme.text }]}>
-          {backLabel ?? "Back"}
-        </Text>
-      </Pressable>
+      {backTo ? (
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={() => handleStepChange(backTo)}
+          style={({ pressed }) => [
+            styles.secondaryButton,
+            styles.footerBack,
+            {
+              backgroundColor: pressed ? theme.secondary : "transparent",
+              borderColor: theme.border,
+              opacity: busy ? 0.6 : 1,
+            },
+          ]}
+        >
+          <Text style={[styles.secondaryButtonText, { color: theme.text }]}>
+            {backLabel ?? "Back"}
+          </Text>
+        </Pressable>
+      ) : null}
       <Pressable
         accessibilityRole="button"
         disabled={disabled || busy}
@@ -1154,7 +1158,7 @@ export function NewProjectScreen() {
             </Text>
             <View style={styles.chipWrap}>
               {genreOptions.map((item) => {
-                const selected = item === genre;
+                const selected = item === resolvedGenre;
 
                 return (
                   <Pressable
@@ -1223,7 +1227,6 @@ export function NewProjectScreen() {
           {renderErrorBanner("identity")}
 
           {renderFooter({
-            backTo: "identity",
             nextLabel: "Next: Tracklist",
             onNext: () => {
               if (validateIdentity()) {
@@ -2182,8 +2185,8 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   flex: { flex: 1 },
-  footerBack: { flex: 1, paddingVertical: 14 },
-  footerNext: { flex: 1.5, paddingVertical: 15 },
+  footerBack: { minWidth: 88, paddingHorizontal: 18, paddingVertical: 14 },
+  footerNext: { flex: 1, paddingHorizontal: 16, paddingVertical: 15 },
   footerRow: { flexDirection: "row", gap: 10 },
   fullWidth: { width: "100%" },
   genreBadge: {

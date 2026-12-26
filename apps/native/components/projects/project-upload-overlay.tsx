@@ -199,64 +199,39 @@ export function ProjectUploadOverlay({
               </Pressable>
             </View>
 
-            <View style={styles.summaryList}>
-              <View style={styles.summaryRow}>
-                <Text style={[styles.summaryLabel, { color: theme.mutedText }]}>
-                  Cover
-                </Text>
-                {created.coverUri ? (
-                  <Image
-                    contentFit="cover"
-                    source={{ uri: created.coverUri }}
-                    style={styles.summaryCover}
+            <View
+              style={[
+                styles.summaryRow,
+                { backgroundColor: theme.muted, borderColor: theme.border },
+              ]}
+            >
+              {created.coverUri ? (
+                <Image
+                  contentFit="cover"
+                  source={{ uri: created.coverUri }}
+                  style={styles.summaryCover}
+                />
+              ) : (
+                <View style={[styles.summaryCover, styles.summaryCoverEmpty]}>
+                  <Ionicons
+                    color={theme.primary}
+                    name="albums-outline"
+                    size={22}
                   />
-                ) : (
-                  <View
-                    style={[
-                      styles.summaryCover,
-                      styles.summaryCoverEmpty,
-                      { backgroundColor: "rgba(184, 163, 255, 0.12)" },
-                    ]}
-                  >
-                    <Ionicons
-                      color={theme.primary}
-                      name="albums-outline"
-                      size={22}
-                    />
-                  </View>
-                )}
-              </View>
-              <View
-                style={[styles.summaryRow, { borderTopColor: theme.border }]}
-              >
-                <Text style={[styles.summaryLabel, { color: theme.mutedText }]}>
-                  Title
-                </Text>
+                </View>
+              )}
+              <View style={styles.summaryText}>
                 <Text
-                  numberOfLines={2}
-                  style={[styles.summaryValue, { color: theme.text }]}
+                  numberOfLines={1}
+                  style={[styles.summaryTitle, { color: theme.text }]}
                 >
                   {created.title}
                 </Text>
-              </View>
-              <View
-                style={[styles.summaryRow, { borderTopColor: theme.border }]}
-              >
-                <Text style={[styles.summaryLabel, { color: theme.mutedText }]}>
-                  Type &amp; Genre
-                </Text>
                 <Text
                   numberOfLines={1}
-                  style={[styles.summaryValue, { color: theme.text }]}
+                  style={[styles.summaryGenre, { color: theme.mutedText }]}
                 >
                   {created.typeLabel} · {created.genre}
-                </Text>
-              </View>
-              <View
-                style={[styles.summaryRow, { borderTopColor: theme.border }]}
-              >
-                <Text style={[styles.summaryLabel, { color: theme.mutedText }]}>
-                  Badges
                 </Text>
                 <View style={styles.badgeRow}>
                   <View
@@ -575,8 +550,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 20,
   },
-  badge: { borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5 },
-  badgeRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  badge: { borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4 },
+  badgeRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 },
   badgeText: { fontSize: 10.5, fontWeight: "700", letterSpacing: 0.2 },
   card: {
     borderRadius: 26,
@@ -671,28 +646,21 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 42,
   },
-  summaryCover: { borderRadius: 12, height: 56, width: 56 },
-  summaryCoverEmpty: { alignItems: "center", justifyContent: "center" },
-  summaryLabel: { fontSize: 11, fontWeight: "700", width: 92 },
-  summaryList: {
-    borderColor: "rgba(148, 148, 148, 0.22)",
-    borderRadius: 18,
-    borderWidth: 1,
-    overflow: "hidden",
-    paddingHorizontal: 14,
+  summaryCover: { borderRadius: 12, height: 64, width: 64 },
+  summaryCoverEmpty: {
+    alignItems: "center",
+    backgroundColor: "rgba(184, 163, 255, 0.12)",
+    justifyContent: "center",
   },
+  summaryGenre: { fontSize: 12, marginTop: 2 },
   summaryRow: {
     alignItems: "center",
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderRadius: 18,
+    borderWidth: 1,
     flexDirection: "row",
-    justifyContent: "space-between",
-    minHeight: 54,
-    paddingVertical: 10,
+    gap: 14,
+    padding: 12,
   },
-  summaryValue: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: "700",
-    textAlign: "right",
-  },
+  summaryText: { flex: 1 },
+  summaryTitle: { fontSize: 16, fontWeight: "800" },
 });
