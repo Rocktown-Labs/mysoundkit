@@ -383,7 +383,7 @@ export function StatChartCard({
                 Payout Method
               </Text>
               <Text style={[styles.goalMetaValue, { color: "#10B981" }]}>
-                Stripe Verified
+                Verified
               </Text>
             </View>
           </View>

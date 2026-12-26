@@ -475,7 +475,7 @@ export default function LibrarySettingsScreen() {
                     </Text>
                     <Text style={styles.subscriptionDesc}>
                       {isPremium
-                        ? "Premium is active. Manage billing, payment methods, or cancellation in Stripe."
+                        ? "Premium is active. Manage your plan, payment methods, or cancellation from Billing."
                         : "Upgrade to unlock premium features."}
                     </Text>
                   </View>

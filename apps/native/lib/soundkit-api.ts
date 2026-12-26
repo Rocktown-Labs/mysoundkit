@@ -90,6 +90,8 @@ const artistGet = apiClient.v1.artists[":username"].$get,
     apiClient.v1.tracks[":trackId"]["finalize-upload"].$post,
   trackGet = apiClient.v1.tracks[":trackId"].$get,
   tracksGet = apiClient.v1.tracks.index.$get,
+  videoCreatePost = apiClient.v1.videos.index.$post,
+  videoDirectUploadPost = apiClient.v1.videos["direct-upload"].$post,
   videoGet = apiClient.v1.videos[":videoId"].$get,
   videoCommentsGet = apiClient.v1.videos[":videoId"].comments.$get,
   videosGet = apiClient.v1.videos.index.$get,
@@ -251,6 +253,18 @@ export type VideoComment = InferResponseType<
   typeof videoCommentsGet,
   200
 >[number];
+export type CreateVideoBody = InferRequestType<typeof videoCreatePost>["json"];
+export type CreatedVideoResponse = InferResponseType<
+  typeof videoCreatePost,
+  201
+>;
+export type DirectVideoUploadBody = InferRequestType<
+  typeof videoDirectUploadPost
+>["json"];
+export type DirectVideoUploadResponse = InferResponseType<
+  typeof videoDirectUploadPost,
+  201
+>;
 export type PublicProjectSummary = InferResponseType<
   typeof publicProjectsGet,
   200
@@ -943,6 +957,40 @@ export const useDashboardVideosQuery = (enabled: boolean) =>
       >,
     queryKey: ["dashboard", "videos"],
   });
+
+const invalidateVideoLists = async (
+  queryClient: ReturnType<typeof useQueryClient>
+) => {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["dashboard", "videos"] }),
+    queryClient.invalidateQueries({ queryKey: ["videos"] }),
+    queryClient.invalidateQueries({ queryKey: ["me"] }),
+  ]);
+};
+
+export const useCreateVideoMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (body: CreateVideoBody) =>
+      rpcJson(
+        await videoCreatePost({ json: body })
+      ) as Promise<CreatedVideoResponse>,
+    onSuccess: () => invalidateVideoLists(queryClient),
+  });
+};
+
+export const useCreateDirectVideoUploadMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (body: DirectVideoUploadBody) =>
+      rpcJson(
+        await videoDirectUploadPost({ json: body })
+      ) as Promise<DirectVideoUploadResponse>,
+    onSuccess: () => invalidateVideoLists(queryClient),
+  });
+};
 
 export const useNetworkQuery = (enabled: boolean) =>
   useQuery({

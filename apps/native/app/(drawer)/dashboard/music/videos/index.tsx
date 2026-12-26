@@ -2,11 +2,11 @@
 import { Stack } from "expo-router";
 import { ScrollView, StyleSheet, View } from "react-native";
 
-import { authClient } from "@/lib/auth-client";
 import { FramelessGrid } from "@/components/dashboard/frameless-grid";
 import { DashboardPageHeader } from "@/components/dashboard/page-header";
 import { StatsGrid } from "@/components/dashboard/stats-grid";
 import type { DashboardStat } from "@/components/dashboard/stats-grid";
+import { authClient } from "@/lib/auth-client";
 import { NAV_THEME } from "@/lib/constants";
 import { useDashboardVideosQuery } from "@/lib/soundkit-api";
 import { useColorScheme } from "@/lib/use-color-scheme";
@@ -22,9 +22,7 @@ export default function DashboardVideosScreen() {
     signedIn = Boolean(session?.user),
     videosQuery = useDashboardVideosQuery(signedIn),
     videos = videosQuery.data ?? [],
-    verifiedCount = videos.filter(
-      (video) => video.verifiedOnPlatform
-    ).length,
+    verifiedCount = videos.filter((video) => video.verifiedOnPlatform).length,
     externalCount = videos.filter(
       (video) => video.sourceProvider === "external"
     ).length,
@@ -39,7 +37,7 @@ export default function DashboardVideosScreen() {
         value: String(videos.length),
       },
       {
-        description: "Mux uploads on platform",
+        description: "Uploads hosted on SoundKit",
         icon: "shield-checkmark",
         title: "Verified Uploads",
         value: String(verifiedCount),

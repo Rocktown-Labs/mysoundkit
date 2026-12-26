@@ -59,7 +59,7 @@ const CREATE_SECTIONS: CreateSectionConfig[] = [
         title: "Battle",
       },
       {
-        description: "OBS Stream",
+        description: "Live Stream",
         href: "/dashboard/live/streams",
         icon: "radio",
         title: "Stream",
@@ -77,7 +77,7 @@ const CREATE_SECTIONS: CreateSectionConfig[] = [
     description: "Manufacture & ship physical catalog drops",
     items: [
       {
-        description: "Kunaki Audio",
+        description: "CD Release",
         href: "/dashboard/music/projects",
         icon: "disc",
         title: "CDs",

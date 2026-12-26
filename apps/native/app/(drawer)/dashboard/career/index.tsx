@@ -267,7 +267,7 @@ export default function CareerOverviewScreen() {
           ).toString(),
         },
         {
-          description: "Stripe payouts",
+          description: "Payouts and earnings",
           icon: "card",
           title: "Earnings",
           value: earningsValue,
@@ -481,7 +481,7 @@ export default function CareerOverviewScreen() {
           emptyCtaLabel: "Setup Payouts",
           emptyIcon: "card-outline",
           emptyMessage:
-            "Connect your Stripe account to receive direct tips and monthly payouts.",
+            "Connect a payout account to receive direct tips and monthly payouts.",
           emptyTitle: "No earnings recorded yet",
           id: "revenue",
           label: "Revenue",
@@ -512,10 +512,10 @@ export default function CareerOverviewScreen() {
           badgeContext: "min $10.00",
           data: payoutsData,
           emptyCtaHref: "/dashboard/career/account-profile",
-          emptyCtaLabel: "Configure Stripe",
+          emptyCtaLabel: "Set Up Payouts",
           emptyIcon: "card-outline",
           emptyMessage:
-            "Stripe auto-deposits trigger when balance passes $10.00.",
+            "Automatic deposits start when your balance passes $10.00.",
           emptyTitle: "No payout history",
           id: "payouts",
           label: "Payouts",
@@ -526,7 +526,7 @@ export default function CareerOverviewScreen() {
             pendingCents,
             targetCents: 1000,
           },
-          sublabel: "Transferred to verified Stripe bank",
+          sublabel: "Transferred to your verified bank",
           unitPrefix: "$",
           valueLabel: payoutsLabel,
         },
@@ -730,7 +730,7 @@ export default function CareerOverviewScreen() {
 
           {/* 2. Finance Section */}
           <NativeSection
-            description="Revenue, tips, and Stripe payouts"
+            description="Revenue, tips, and payouts"
             title="Finance"
             viewAllHref="/dashboard/career/payments"
           >
@@ -744,11 +744,11 @@ export default function CareerOverviewScreen() {
             <NativeRail>
               <CareerRailCard
                 actionLabel="Manage deposits"
-                badge="Stripe"
+                badge="Direct"
                 description="Automated deposits into your verified bank account"
                 href="/dashboard/career/payments"
                 icon="checkmark-circle"
-                title="Stripe Payouts"
+                title="Artist Payouts"
                 value={
                   earningsQuery.data?.availableBalanceCents
                     ? `$${(earningsQuery.data.availableBalanceCents / 100).toFixed(2)}`
@@ -793,11 +793,11 @@ export default function CareerOverviewScreen() {
               />
               <CareerRailCard
                 actionLabel="Manage"
-                description="Kunaki automated audio CD manufacture and distribution"
+                description="Audio CD manufacturing and fulfillment handled for you"
                 href="/dashboard/career/merch"
                 icon="disc"
                 title="Physical CDs"
-                value="Kunaki Audio"
+                value="Audio CD"
               />
               <CareerRailCard
                 actionLabel="Manage"
@@ -809,7 +809,7 @@ export default function CareerOverviewScreen() {
               />
               <CareerRailCard
                 actionLabel="Customize"
-                badge="Printful"
+                badge="Merch"
                 description="T-shirts, hoodies, and tour gear with custom artwork"
                 href="/dashboard/career/merch"
                 icon="shirt"

@@ -37,7 +37,7 @@ const LIVE_ITEMS: DashboardJumpItem[] = [
     title: "Battles & Challenges",
   },
   {
-    description: "Live stream setup, OBS keys, and broadcast tools",
+    description: "Live stream setup, stream keys, and broadcast tools",
     href: "/dashboard/live/streams",
     icon: "radio",
     title: "Creator Streams",
@@ -474,19 +474,19 @@ export default function LiveOverviewScreen() {
 
           {/* Streams Rail */}
           <NativeSection
-            description="Broadcast control room and OBS video ingest"
+            description="Broadcast control room and live video ingest"
             title="Streams"
             viewAllHref="/dashboard/live/streams"
           >
             <NativeRail>
               <LiveRailCard
                 actionLabel="Open control"
-                badge="Cloudflare"
-                description="Stream key, RTMP ingest, and broadcast dashboard"
+                badge="Live"
+                description="Stream key, video ingest, and broadcast dashboard"
                 href="/dashboard/live/streams"
                 icon="radio"
                 title="Control Room"
-                value="OBS Studio"
+                value="Broadcast Ready"
               />
               <LiveRailCard
                 actionLabel="Open chat"
