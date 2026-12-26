@@ -5,6 +5,7 @@ import {
   buildCompleteMultipartXml,
   buildCreateTrackBody,
   buildFinalizeUploadBody,
+  ensureCreatorPerformerCredit,
   getUploadErrorMessage,
   getUploadPartRange,
   normalizeEtag,
@@ -159,9 +160,60 @@ describe("native track upload protocol", () => {
       buildCreateTrackBody({
         genre: "Pop",
         isForSale: true,
+        samplesCleared: true,
         title: "Paid",
       })
-    ).toMatchObject({ price: 1.29, priceCents: 129 });
+    ).toMatchObject({
+      isForSale: true,
+      price: 1.29,
+      priceCents: 129,
+      samplesCleared: true,
+    });
+  });
+
+  it("never marks an uncleared-sample track for sale", () => {
+    const body = buildCreateTrackBody({
+      genre: "Pop",
+      isForSale: true,
+      samplesCleared: false,
+      title: "Uncleared",
+    });
+
+    expect(body).toMatchObject({
+      isForSale: false,
+      samplesCleared: false,
+    });
+    expect(body).not.toHaveProperty("price");
+    expect(body).not.toHaveProperty("priceCents");
+  });
+
+  it("auto-credits the creator as Performer without duplicates", () => {
+    const creator = {
+      email: "may@example.com",
+      id: "user-creator",
+      name: "Maya Rivers",
+    };
+    const seeded = ensureCreatorPerformerCredit([], creator);
+
+    expect(seeded).toEqual([
+      {
+        alsoCreditAsWriter: true,
+        displayName: "Maya Rivers",
+        inviteEmail: "may@example.com",
+        role: "performer",
+        userId: "user-creator",
+      },
+    ]);
+
+    const withWriterOff = seeded.map((credit) => ({
+      ...credit,
+      alsoCreditAsWriter: false,
+    }));
+    const deduped = ensureCreatorPerformerCredit(withWriterOff, creator);
+
+    expect(deduped).toHaveLength(1);
+    expect(deduped[0]).toMatchObject({ alsoCreditAsWriter: false });
+    expect(ensureCreatorPerformerCredit([], null)).toEqual([]);
   });
 
   it("passes credits, description, downloads, and sales fields into the track payload", () => {
@@ -171,13 +223,19 @@ describe("native track upload protocol", () => {
           alsoCreditAsWriter: true,
           displayName: "Nia Rivers",
           inviteEmail: "nia@example.com",
-          role: "artist",
+          role: "performer",
           splitBps: 5000,
           userId: "user-1",
         },
         {
           displayName: "Studio Friend",
           role: "producer",
+        },
+        {
+          alsoCreditAsWriter: true,
+          displayName: "Ari Guest",
+          role: "featured_artist",
+          userId: "user-2",
         },
       ],
       description: "  Late night drive record.  ",
@@ -189,6 +247,7 @@ describe("native track upload protocol", () => {
       isForSale: true,
       isrc: " USRC17607839 ",
       listeningAccess: "premium_or_purchased",
+      samplesCleared: true,
       streamingLinks: {
         appleMusic: " https://music.apple.com/us/album/1 ",
         spotify: "",
@@ -203,11 +262,17 @@ describe("native track upload protocol", () => {
           alsoCreditAsWriter: true,
           inviteEmail: "nia@example.com",
           name: "Nia Rivers",
-          role: "artist",
+          role: "performer",
           splitBps: 5000,
           userId: "user-1",
         },
         { name: "Studio Friend", role: "producer" },
+        {
+          alsoCreditAsWriter: true,
+          name: "Ari Guest",
+          role: "featured_artist",
+          userId: "user-2",
+        },
       ],
       description: "Late night drive record.",
       downloadsAllowed: true,
@@ -219,6 +284,7 @@ describe("native track upload protocol", () => {
       listeningAccess: "premium_or_purchased",
       price: 1.29,
       priceCents: 129,
+      samplesCleared: true,
       streamingLinks: {
         appleMusic: "https://music.apple.com/us/album/1",
         youtube: "https://youtube.com/watch?v=abc",

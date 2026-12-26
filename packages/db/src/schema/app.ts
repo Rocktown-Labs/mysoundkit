@@ -164,6 +164,8 @@ export const searchableEntityTypeEnum = pgEnum("searchable_entity_type", [
 ]);
 export const collaboratorRoleEnum = pgEnum("collaborator_role", [
   "artist",
+  "performer",
+  "featured_artist",
   "producer",
   "vocalist",
   "engineer",
@@ -1011,6 +1013,7 @@ export const tracks = pgTable(
     releaseStrategy: releaseStrategyEnum("release_strategy")
       .default("private")
       .notNull(),
+    samplesCleared: boolean("samples_cleared").default(false).notNull(),
     slug: text("slug").notNull(),
     streamingLinks: jsonb("streaming_links")
       .$type<Record<string, string>>()

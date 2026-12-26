@@ -14,6 +14,7 @@ import {
   videoPreSaves,
   videos,
 } from "@soundkit/db/schema/app";
+import { PROJECT_MIN_TRACK_COUNT } from "@soundkit/env/release-rules";
 import { and, eq, inArray, isNotNull, isNull, lte } from "drizzle-orm";
 
 import type { EmailDeliveryQueueMessage } from "@/lib/email-delivery";
@@ -23,13 +24,6 @@ import {
   notifyTrackLive,
   notifyTrackMediaReady,
 } from "@/lib/track-notifications";
-
-const PROJECT_MIN_TRACK_COUNT = {
-  album: 2,
-  ep: 2,
-  mixtape: 2,
-  single: 1,
-} as const;
 
 export interface ProjectReleaseReadiness {
   isReady: boolean;

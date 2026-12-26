@@ -40,6 +40,7 @@ import {
   indexSearchEntity,
   markTrackLyricsFailed,
 } from "@/lib/audio-processing";
+import { resolveCollaboratorAssignments } from "@/lib/creator-credits";
 import {
   buildProjectDetail,
   buildProjectSummaries,
@@ -71,6 +72,13 @@ import {
   PHYSICAL_PLATFORM_FEE_BPS,
 } from "@/lib/physical-pricing";
 import { isProjectExportSourceAuthorized } from "@/lib/project-export-access";
+import {
+  countProjectTracksWithUnclearSamples,
+  getProjectEpLimitMessage,
+  getProjectTrackDurationsMs,
+  getTrackDurationsMs,
+  SAMPLES_NOT_CLEARED_PROJECT_MESSAGE,
+} from "@/lib/project-limits";
 import {
   genreSlugFromExploreFilter,
   profileRegionCondition,
@@ -550,6 +558,33 @@ app.openapi(
         }
       }
 
+      const existingTrackCheck = await getTrackDurationsMs(
+          db,
+          existingTrackIds
+        ),
+        epLimitMessage = getProjectEpLimitMessage({
+          durationsMs: [
+            ...existingTrackCheck.durationsMs,
+            ...body.newTracks.map((track) => track.durationMs ?? null),
+          ],
+          projectType: body.projectType,
+        });
+
+      if (epLimitMessage) {
+        return c.json({ message: epLimitMessage }, HttpStatusCodes.BAD_REQUEST);
+      }
+
+      const projectHasUnclearSamples =
+        existingTrackCheck.rows.some((track) => !track.samplesCleared) ||
+        body.newTracks.some((track) => !track.samplesCleared);
+
+      if (body.isForSale && projectHasUnclearSamples) {
+        return c.json(
+          { message: SAMPLES_NOT_CLEARED_PROJECT_MESSAGE },
+          HttpStatusCodes.BAD_REQUEST
+        );
+      }
+
       const projectStatus =
           body.status ??
           (body.releaseDate
@@ -614,6 +649,7 @@ app.openapi(
           ownerUserId: user.id,
           productionStatus: "demo",
           releaseStrategy: "private",
+          samplesCleared: newTrack.samplesCleared,
           slug: uniqueSlug(newTrack.title),
           streamingLinks: newTrack.streamingLinks,
           title: newTrack.title,
@@ -699,96 +735,87 @@ app.openapi(
         }
       }
 
-      if (body.collaborators.length > 0) {
-        const collaboratorRows = body.collaborators.map((collaborator) => ({
+      const resolvedCollaborators = resolveCollaboratorAssignments(
+          body.collaborators,
+          { email: user.email, name: user.name, userId: user.id },
+          { defaultAlsoCreditAsWriter: body.collaborators.length === 0 }
+        ),
+        collaboratorRows = resolvedCollaborators.map((collaborator) => ({
           canDelete: false,
           canEdit: true,
           canUpload: true,
           collaboratorRole: collaborator.role,
-          collaboratorUserId: collaborator.userId ?? null,
+          collaboratorUserId: collaborator.userId,
           createdAt: now,
           id: crypto.randomUUID(),
           invitationStatus: collaborator.userId
             ? ("accepted" as const)
             : ("pending" as const),
-          inviteEmail: collaborator.inviteEmail ?? null,
+          inviteEmail: collaborator.inviteEmail,
           invitedByUserId: user.id,
           projectId,
         }));
 
-        await db.insert(projectCollaborators).values(collaboratorRows);
+      await db.insert(projectCollaborators).values(collaboratorRows);
 
-        for (const collaborator of collaboratorRows) {
-          if (collaborator.collaboratorUserId) {
-            await notify(
-              {
-                actorUserId: user.id,
-                data: {
-                  actionPath: `/dashboard/projects/${projectId}`,
-                  actorName: user.name ?? "Someone",
-                  workTitle: body.title,
-                  workType: "project",
-                },
-                entity: { id: projectId, type: "project" },
-                eventId: collaborator.id,
-                recipientUserId: collaborator.collaboratorUserId,
-                type: "collaboration.invited",
-              },
-              { emailQueue: c.env.EMAIL_DELIVERY_QUEUE }
-            );
-          } else if (
-            collaborator.inviteEmail &&
-            collaborator.inviteEmail.toLowerCase() !==
-              (user.email ?? "").toLowerCase()
-          ) {
-            await notifyCollaboratorInviteEmail({
-              actionPath: `/dashboard/projects/${projectId}`,
-              inviteEmail: collaborator.inviteEmail,
-              inviteId: collaborator.id,
-              inviterName: user.name ?? "Someone",
-              queue: c.env.EMAIL_DELIVERY_QUEUE,
-              workTitle: body.title,
-              workType: "project",
-            });
+      for (const collaborator of collaboratorRows) {
+        if (collaborator.collaboratorUserId) {
+          // Auto-credited creator rows must not notify the uploader.
+          if (collaborator.collaboratorUserId === user.id) {
+            continue;
           }
+          await notify(
+            {
+              actorUserId: user.id,
+              data: {
+                actionPath: `/dashboard/projects/${projectId}`,
+                actorName: user.name ?? "Someone",
+                workTitle: body.title,
+                workType: "project",
+              },
+              entity: { id: projectId, type: "project" },
+              eventId: collaborator.id,
+              recipientUserId: collaborator.collaboratorUserId,
+              type: "collaboration.invited",
+            },
+            { emailQueue: c.env.EMAIL_DELIVERY_QUEUE }
+          );
+        } else if (
+          collaborator.inviteEmail &&
+          collaborator.inviteEmail.toLowerCase() !==
+            (user.email ?? "").toLowerCase()
+        ) {
+          await notifyCollaboratorInviteEmail({
+            actionPath: `/dashboard/projects/${projectId}`,
+            inviteEmail: collaborator.inviteEmail,
+            inviteId: collaborator.id,
+            inviterName: user.name ?? "Someone",
+            queue: c.env.EMAIL_DELIVERY_QUEUE,
+            workTitle: body.title,
+            workType: "project",
+          });
         }
       }
 
-      const projectCreditRows = body.collaborators
-        .filter(
+      const trackCreditAssignments = resolvedCollaborators.filter(
           (collaborator) =>
-            collaborator.userId && collaborator.userId !== user.id
-        )
-        .flatMap((collaborator) =>
-          newTrackIds.flatMap((trackId) => {
-            const baseRow = {
-              canDelete: false,
-              canEdit: true,
-              canUpload: true,
-              collaboratorRole: collaborator.role,
-              collaboratorUserId: collaborator.userId,
-              id: crypto.randomUUID(),
-              invitationStatus: "accepted" as const,
-              invitedByUserId: user.id,
-              trackId,
-            };
-
-            if (
-              collaborator.alsoCreditAsWriter &&
-              collaborator.role !== "songwriter"
-            ) {
-              return [
-                baseRow,
-                {
-                  ...baseRow,
-                  collaboratorRole: "songwriter" as const,
-                  id: crypto.randomUUID(),
-                },
-              ];
-            }
-
-            return [baseRow];
-          })
+            collaborator.userId !== null || collaborator.inviteEmail !== null
+        ),
+        projectCreditRows = trackCreditAssignments.flatMap((collaborator) =>
+          newTrackIds.map((trackId) => ({
+            canDelete: false,
+            canEdit: true,
+            canUpload: true,
+            collaboratorRole: collaborator.role,
+            collaboratorUserId: collaborator.userId,
+            id: crypto.randomUUID(),
+            invitationStatus: collaborator.userId
+              ? ("accepted" as const)
+              : ("pending" as const),
+            inviteEmail: collaborator.inviteEmail,
+            invitedByUserId: user.id,
+            trackId,
+          }))
         );
       if (projectCreditRows.length > 0) {
         await db.insert(trackCollaborators).values(projectCreditRows);
@@ -1007,6 +1034,31 @@ app.openapi(
 
     if (!isOwner && !isCollaborator) {
       return c.json(unauthorizedMessage, HttpStatusCodes.UNAUTHORIZED);
+    }
+
+    const nextProjectType = body.projectType ?? existingProject.projectType;
+    if (body.projectType === "ep") {
+      const durationsMs = await getProjectTrackDurationsMs(db, projectId),
+        epLimitMessage = getProjectEpLimitMessage({
+          durationsMs,
+          projectType: nextProjectType,
+        });
+      if (epLimitMessage) {
+        return c.json({ message: epLimitMessage }, HttpStatusCodes.BAD_REQUEST);
+      }
+    }
+
+    if (body.isForSale === true) {
+      const unclearSampleCount = await countProjectTracksWithUnclearSamples(
+        db,
+        projectId
+      );
+      if (unclearSampleCount > 0) {
+        return c.json(
+          { message: SAMPLES_NOT_CLEARED_PROJECT_MESSAGE },
+          HttpStatusCodes.BAD_REQUEST
+        );
+      }
     }
 
     const releaseRequested =
@@ -2026,6 +2078,7 @@ app.openapi(
       body: jsonContentRequired(
         z.object({
           bpm: z.number().int().positive().optional(),
+          durationMs: z.number().int().positive().optional(),
           genre: z.string().optional(),
           musicalKey: z.string().optional(),
           sourceObjectKey: z.string().min(1),
@@ -2120,6 +2173,17 @@ app.openapi(
       );
     }
 
+    if (project.projectType === "ep") {
+      const existingDurations = await getProjectTrackDurationsMs(db, projectId),
+        epLimitMessage = getProjectEpLimitMessage({
+          durationsMs: [...existingDurations, body.durationMs ?? null],
+          projectType: "ep",
+        });
+      if (epLimitMessage) {
+        return c.json({ message: epLimitMessage }, HttpStatusCodes.BAD_REQUEST);
+      }
+    }
+
     const trackId = crypto.randomUUID(),
       now = new Date(),
       genreId = body.genre ? await ensureGenreId(body.genre) : project.genreId;
@@ -2151,8 +2215,10 @@ app.openapi(
     await db.insert(trackAssets).values({
       assetKind: "master",
       bucketName: getUploadBucketName(),
+      durationMs: body.durationMs ?? null,
       id: masterAssetId,
       isCurrent: true,
+      metadata: { durationMs: body.durationMs ?? null },
       mimeType: "audio/*",
       objectKey: body.sourceObjectKey,
       processingVersion: MEDIA_PIPELINE_VERSION,

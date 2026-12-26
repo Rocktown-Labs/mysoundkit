@@ -44,6 +44,8 @@ const defaultRewardConfig = {
   ] as const,
   financialCollaboratorRoles = [
     "artist",
+    "featured_artist",
+    "performer",
     "producer",
     "vocalist",
     "songwriter",

@@ -1,13 +1,19 @@
-/* oxlint-disable one-var, sort-vars, complexity, react/purity, no-void, no-nested-ternary */
-/* eslint-disable one-var, sort-vars, complexity, react/purity, no-void, no-nested-ternary */
+/* oxlint-disable one-var, sort-vars, complexity, react/purity, react/set-state-in-effect, react-hooks/exhaustive-deps, no-void, no-nested-ternary */
+/* eslint-disable one-var, sort-vars, complexity, react/purity, react/set-state-in-effect, react-hooks/exhaustive-deps, no-void, no-nested-ternary */
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
+import {
+  EP_LIMITS,
+  PROJECT_MIN_TRACK_COUNT,
+  formatRuntimeMs,
+  getEpLimitIssue,
+} from "@soundkit/env/release-rules";
 import * as DocumentPicker from "expo-document-picker";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { Stack, router } from "expo-router";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -33,6 +39,7 @@ import type {
   ProjectSubmitStage,
 } from "@/components/projects/project-upload-overlay";
 import { MEDIA_BASE_URL } from "@/lib/api";
+import { probeAudioDurationMs } from "@/lib/audio-duration-probe";
 import { authClient } from "@/lib/auth-client";
 import { NAV_THEME } from "@/lib/constants";
 import {
@@ -70,6 +77,7 @@ import { resolveFileSize, uploadTrackFile } from "@/lib/track-upload";
 import {
   TRACK_GENRES,
   buildFinalizeUploadBody,
+  ensureCreatorPerformerCredit,
   formatFileSize,
   resolveCreationGenre,
   resolveGenreOption,
@@ -85,6 +93,7 @@ interface PickedFile {
 }
 
 interface NewProjectTrack {
+  readonly durationMs: number | null;
   readonly file: PickedFile;
   readonly id: string;
   readonly genre: string;
@@ -115,7 +124,7 @@ const AUDIO_MIME_TYPES: Record<string, string> = {
     "distribution",
     "collaboration",
   ],
-  MIN_PROJECT_TRACKS = 2,
+  MIN_PROJECT_TRACKS = PROJECT_MIN_TRACK_COUNT.album,
   getExtension = (name: string) =>
     name.includes(".") ? (name.split(".").pop()?.toLowerCase() ?? "") : "",
   stripExtension = (name: string) =>
@@ -207,6 +216,7 @@ export function NewProjectScreen() {
     [releaseMode, setReleaseMode] = useState<ProjectReleaseMode>("now"),
     [releaseAt, setReleaseAt] = useState<Date>(defaultReleaseAt),
     [sellProject, setSellProject] = useState(false),
+    [samplesCleared, setSamplesCleared] = useState(false),
     [priceText, setPriceText] = useState("9.99"),
     [listeningAccess, setListeningAccess] =
       useState<TrackListeningAccess>("public"),
@@ -273,7 +283,48 @@ export function NewProjectScreen() {
       format: "vinyl_12",
       retailCents: vinylPriceCents,
     }),
-    projectPriceCents = parseDollarInput(priceText, 999);
+    projectPriceCents = parseDollarInput(priceText, 999),
+    selectedLibraryTracks = libraryTracks.filter((track) =>
+      selectedTrackIds.includes(track.id)
+    ),
+    projectTrackDurations = [
+      ...selectedLibraryTracks.map((track) => track.durationMs ?? null),
+      ...newTracks.map((track) => track.durationMs),
+    ],
+    epLimitIssue = getEpLimitIssue({
+      durationsMs: projectTrackDurations,
+      projectType,
+    }),
+    totalRuntimeMs = projectTrackDurations.reduce<number>(
+      (total, durationMs) =>
+        total + (typeof durationMs === "number" ? durationMs : 0),
+      0
+    ),
+    hasUnknownDuration = projectTrackDurations.some(
+      (durationMs) => typeof durationMs !== "number" || durationMs <= 0
+    ),
+    libraryTracksUnclearSamples = selectedLibraryTracks.some(
+      (track) => track.samplesCleared !== true
+    ),
+    projectSamplesCleared = samplesCleared && !libraryTracksUnclearSamples;
+
+  const sessionUserId = session?.user?.id,
+    sessionUserEmail = session?.user?.email,
+    sessionUserName = session?.user?.name;
+
+  useEffect(() => {
+    if (!sessionUserId) {
+      return;
+    }
+
+    setCredits((current) =>
+      ensureCreatorPerformerCredit(current, {
+        email: sessionUserEmail,
+        id: sessionUserId,
+        name: sessionUserName,
+      })
+    );
+  }, [sessionUserId, sessionUserEmail, sessionUserName]);
 
   const clearError = () => {
     if (formError) {
@@ -305,13 +356,14 @@ export function NewProjectScreen() {
     setReleaseMode("now");
     setReleaseAt(defaultReleaseAt());
     setSellProject(false);
+    setSamplesCleared(false);
     setPriceText("9.99");
     setListeningAccess("public");
     setCdEnabled(false);
     setCdPriceText("15.00");
     setVinylEnabled(false);
     setVinylPriceText("55.00");
-    setCredits([]);
+    setCredits(ensureCreatorPerformerCredit([], session?.user ?? null));
     setRightsAccepted(false);
     setFormError(null);
     setErrorStepId(null);
@@ -402,7 +454,10 @@ export function NewProjectScreen() {
         }
 
         newTrackCounterRef.current += 1;
+        const durationMs = await probeAudioDurationMs(asset.uri);
+
         additions.push({
+          durationMs,
           file: {
             mimeType: resolveAudioMimeType(asset.name, asset.mimeType),
             name: asset.name,
@@ -446,12 +501,34 @@ export function NewProjectScreen() {
   };
 
   const toggleLibraryTrack = (trackId: string) => {
+    const alreadySelected = selectedTrackIds.includes(trackId);
+
+    if (!alreadySelected) {
+      const track = libraryTracks.find((item) => item.id === trackId);
+
+      if (track && track.samplesCleared !== true) {
+        // Selecting a track with uncleared samples makes the project
+        // unsellable, so turn sales off and reset sale-only access.
+        setSellProject(false);
+        setListeningAccess("public");
+      }
+    }
+
     setSelectedTrackIds((current) =>
       current.includes(trackId)
         ? current.filter((id) => id !== trackId)
         : [...current, trackId]
     );
     clearError();
+    void Haptics.selectionAsync();
+  };
+
+  const updateSamplesCleared = (next: boolean) => {
+    setSamplesCleared(next);
+    if (!next) {
+      setSellProject(false);
+      setListeningAccess("public");
+    }
     void Haptics.selectionAsync();
   };
 
@@ -484,7 +561,14 @@ export function NewProjectScreen() {
       failWith("tracks", "Every new track needs a genre.");
       return false;
     }
-    if (totalTrackCount < MIN_PROJECT_TRACKS) {
+    if (projectType === "ep") {
+      const epMessage = epLimitIssue?.message;
+
+      if (epMessage) {
+        failWith("tracks", epMessage);
+        return false;
+      }
+    } else if (totalTrackCount < MIN_PROJECT_TRACKS) {
       failWith(
         "tracks",
         "Projects need at least two songs. Add or select more tracks."
@@ -549,11 +633,13 @@ export function NewProjectScreen() {
             coverObjectKey: coverKey,
             description: trimmedDescription,
             genre: resolvedGenre,
-            isForSale: sellProject,
+            isForSale: sellProject && projectSamplesCleared,
             listeningAccess,
             newTracks: newTracks.map((track) => ({
+              durationMs: track.durationMs,
               fileUri: track.file.uri,
               genre: track.genre || resolvedGenre,
+              samplesCleared,
               title: track.title,
             })),
             physicalReleases: buildPhysicalReleases({
@@ -787,13 +873,17 @@ export function NewProjectScreen() {
 
   const identityComplete =
       name.trim().length > 0 && (!isListed || Boolean(cover)),
-    tracksComplete = totalTrackCount >= MIN_PROJECT_TRACKS,
+    tracksComplete =
+      projectType === "ep"
+        ? epLimitIssue === null
+        : totalTrackCount >= MIN_PROJECT_TRACKS,
     collaborationComplete = rightsAccepted,
     typeLabel = projectTypeLabel(projectType),
+    projectIsForSale = sellProject && projectSamplesCleared,
     releaseSummary = isScheduledRelease
       ? `Scheduled · ${formatReleaseDate(releaseAt)}`
       : isListed
-        ? sellProject
+        ? projectIsForSale
           ? `Listed · Release now · $${(projectPriceCents / 100).toFixed(2)}`
           : "Listed · Release now"
         : "Unlisted",
@@ -1157,6 +1247,11 @@ export function NewProjectScreen() {
                 );
               })}
             </View>
+            <Text style={[styles.helperText, { color: theme.mutedText }]}>
+              {projectType === "ep"
+                ? "An EP holds 2 to 7 tracks and up to 35 minutes. Choose Mixtape or Album for anything longer."
+                : "Albums, mixtapes, and singles have no track count or runtime limit."}
+            </Text>
           </View>
 
           <View style={styles.fieldBlock}>
@@ -1518,13 +1613,58 @@ export function NewProjectScreen() {
               style={[
                 styles.trackCountLine,
                 {
-                  color: tracksComplete ? "#34D399" : theme.mutedText,
+                  color: tracksComplete
+                    ? "#34D399"
+                    : projectType === "ep" && epLimitIssue
+                      ? theme.destructive
+                      : theme.mutedText,
                 },
               ]}
             >
-              {totalTrackCount} {totalTrackCount === 1 ? "track" : "tracks"}{" "}
-              selected · Minimum {MIN_PROJECT_TRACKS} required
+              {projectType === "ep"
+                ? `${totalTrackCount} of ${EP_LIMITS.maxTracks} tracks · ${
+                    hasUnknownDuration
+                      ? `runtime pending (${formatRuntimeMs(totalRuntimeMs)} known)`
+                      : `${formatRuntimeMs(totalRuntimeMs)} of ${formatRuntimeMs(EP_LIMITS.maxRuntimeMs)}`
+                  }`
+                : `${totalTrackCount} ${totalTrackCount === 1 ? "track" : "tracks"} selected · Minimum ${MIN_PROJECT_TRACKS} required`}
             </Text>
+            {projectType === "ep" && epLimitIssue ? (
+              <Text style={[styles.helperText, { color: theme.destructive }]}>
+                {epLimitIssue.message}
+              </Text>
+            ) : null}
+
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: samplesCleared }}
+              disabled={busy}
+              onPress={() => updateSamplesCleared(!samplesCleared)}
+              style={styles.sampleRow}
+            >
+              <View
+                style={[
+                  styles.checkbox,
+                  {
+                    backgroundColor: samplesCleared
+                      ? theme.primary
+                      : "transparent",
+                    borderColor: samplesCleared ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                {samplesCleared ? (
+                  <Ionicons
+                    color={theme.primaryForeground}
+                    name="checkmark"
+                    size={14}
+                  />
+                ) : null}
+              </View>
+              <Text style={[styles.sampleText, { color: theme.text }]}>
+                I own or have cleared every sample in this project&apos;s tracks
+              </Text>
+            </Pressable>
           </View>
 
           {renderErrorBanner("tracks")}
@@ -1630,9 +1770,12 @@ export function NewProjectScreen() {
               </View>
               <Switch
                 accessibilityLabel="Sell this project"
-                disabled={busy}
+                disabled={busy || !projectSamplesCleared}
                 ios_backgroundColor={theme.border}
                 onValueChange={(value) => {
+                  if (value && !projectSamplesCleared) {
+                    return;
+                  }
                   setSellProject(value);
                   void Haptics.selectionAsync();
                 }}
@@ -1640,11 +1783,19 @@ export function NewProjectScreen() {
                   Platform.OS === "android" ? theme.primary : undefined
                 }
                 trackColor={{ false: theme.border, true: theme.primary }}
-                value={sellProject}
+                value={projectIsForSale}
               />
             </View>
 
-            {sellProject ? (
+            {!projectSamplesCleared && (
+              <Text style={[styles.sampleNotice, { color: theme.mutedText }]}>
+                {libraryTracksUnclearSamples
+                  ? "One or more selected tracks don't have cleared samples. Without cleared samples, this project can't be sold, so it will earn no revenue"
+                  : "Without cleared samples, this project can't be sold, so it will earn no revenue"}
+              </Text>
+            )}
+
+            {projectIsForSale ? (
               <View style={styles.subPanel}>
                 <View style={styles.fieldBlock}>
                   <Text style={[styles.subLabel, { color: theme.mutedText }]}>
@@ -2288,6 +2439,23 @@ const styles = StyleSheet.create({
   },
   rightsRow: { alignItems: "flex-start", flexDirection: "row", gap: 12 },
   rightsText: { flex: 1, fontSize: 13.5, fontWeight: "600", lineHeight: 19.5 },
+  sampleNotice: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 6,
+  },
+  sampleRow: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 4,
+  },
+  sampleText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: "600",
+    lineHeight: 19,
+  },
   secondaryButton: {
     alignItems: "center",
     borderRadius: 15,

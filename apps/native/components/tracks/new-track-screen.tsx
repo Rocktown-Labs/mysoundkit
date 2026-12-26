@@ -1,5 +1,5 @@
-/* oxlint-disable one-var, sort-vars, complexity, react/purity, no-void, no-nested-ternary */
-/* eslint-disable one-var, sort-vars, complexity, react/purity, no-void, no-nested-ternary */
+/* oxlint-disable one-var, sort-vars, complexity, react/purity, react/set-state-in-effect, react-hooks/exhaustive-deps, no-void, no-nested-ternary */
+/* eslint-disable one-var, sort-vars, complexity, react/purity, react/set-state-in-effect, react-hooks/exhaustive-deps, no-void, no-nested-ternary */
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import * as DocumentPicker from "expo-document-picker";
@@ -7,7 +7,7 @@ import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { Stack, router } from "expo-router";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -53,6 +53,7 @@ import {
   TRACK_GENRES,
   buildCreateTrackBody,
   buildFinalizeUploadBody,
+  ensureCreatorPerformerCredit,
   formatFileSize,
   resolveCreationGenre,
   resolveTrackReleasePlan,
@@ -212,6 +213,7 @@ export function NewTrackScreen() {
     [releaseMode, setReleaseMode] = useState<"asap" | "scheduled">("asap"),
     [releaseAt, setReleaseAt] = useState<Date>(defaultReleaseAt),
     [monetize, setMonetize] = useState(false),
+    [samplesCleared, setSamplesCleared] = useState(false),
     [listeningAccess, setListeningAccess] =
       useState<TrackListeningAccess>("public"),
     [exclusiveUntil, setExclusiveUntil] = useState<Date | null>(null),
@@ -285,6 +287,24 @@ export function NewTrackScreen() {
       Boolean(previewTrack) && currentTrack?.id === previewTrack?.id,
     isPreviewPlaying = isPreviewCurrent && isPlaying;
 
+  const sessionUserId = session?.user?.id,
+    sessionUserEmail = session?.user?.email,
+    sessionUserName = session?.user?.name;
+
+  useEffect(() => {
+    if (!sessionUserId) {
+      return;
+    }
+
+    setCredits((current) =>
+      ensureCreatorPerformerCredit(current, {
+        email: sessionUserEmail,
+        id: sessionUserId,
+        name: sessionUserName,
+      })
+    );
+  }, [sessionUserId, sessionUserEmail, sessionUserName]);
+
   const clearError = () => {
     if (formError) {
       setFormError(null);
@@ -313,6 +333,7 @@ export function NewTrackScreen() {
     setReleaseMode("asap");
     setReleaseAt(defaultReleaseAt());
     setMonetize(false);
+    setSamplesCleared(false);
     setListeningAccess("public");
     setExclusiveUntil(null);
     setEnrichLyrics(true);
@@ -324,7 +345,7 @@ export function NewTrackScreen() {
     setAppleMusicUrl("");
     setYoutubeUrl("");
     setLinksOpen(false);
-    setCredits([]);
+    setCredits(ensureCreatorPerformerCredit([], session?.user ?? null));
     setRightsAccepted(false);
     setFormError(null);
     setErrorStepId(null);
@@ -452,6 +473,19 @@ export function NewTrackScreen() {
     playTrack(previewTrack, [previewTrack]);
   };
 
+  const updateSamplesCleared = (next: boolean) => {
+    setSamplesCleared(next);
+    if (!next) {
+      // A track without cleared samples cannot be sold, so turn sales off
+      // and reset sale-only streaming settings.
+      setMonetize(false);
+      setDownloadsRequirePurchase(false);
+      setListeningAccess("public");
+      setExclusiveUntil(null);
+    }
+    void Haptics.selectionAsync();
+  };
+
   const buildTrackPayload = (isForSale: boolean) =>
     buildCreateTrackBody({
       collaborators: credits,
@@ -461,9 +495,10 @@ export function NewTrackScreen() {
       downloadsRequirePurchase,
       exclusiveUntil,
       genre: resolvedGenre,
-      isForSale,
+      isForSale: isForSale && samplesCleared,
       isrc,
       listeningAccess,
+      samplesCleared,
       streamingLinks: {
         appleMusic: appleMusicUrl,
         spotify: spotifyUrl,
@@ -548,7 +583,7 @@ export function NewTrackScreen() {
       setStage("preparing");
       if (!trackId) {
         const created = await createTrackMutation.mutateAsync(
-          buildTrackPayload(payoutsReady && monetize)
+          buildTrackPayload(payoutsReady && monetize && samplesCleared)
         );
         trackId = created.id;
         pendingTrackIdRef.current = trackId;
@@ -1482,6 +1517,45 @@ export function NewTrackScreen() {
           </View>
 
           <View style={[styles.settingBlock, { borderTopColor: theme.border }]}>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: samplesCleared }}
+              disabled={busy}
+              onPress={() => updateSamplesCleared(!samplesCleared)}
+              style={styles.sampleRow}
+            >
+              <View
+                style={[
+                  styles.checkbox,
+                  {
+                    backgroundColor: samplesCleared
+                      ? theme.primary
+                      : "transparent",
+                    borderColor: samplesCleared ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                {samplesCleared ? (
+                  <Ionicons
+                    color={theme.primaryForeground}
+                    name="checkmark"
+                    size={14}
+                  />
+                ) : null}
+              </View>
+              <Text style={[styles.sampleText, { color: theme.text }]}>
+                I own or have cleared every sample in this track
+              </Text>
+            </Pressable>
+            {!samplesCleared && (
+              <Text style={[styles.sampleNotice, { color: theme.mutedText }]}>
+                Without a cleared sample, this track can&apos;t be sold, so it
+                will earn no revenue
+              </Text>
+            )}
+          </View>
+
+          <View style={[styles.settingBlock, { borderTopColor: theme.border }]}>
             <View style={styles.settingRowNoBorder}>
               <View style={styles.settingText}>
                 <Text style={[styles.settingTitle, { color: theme.text }]}>
@@ -1517,9 +1591,12 @@ export function NewTrackScreen() {
               </View>
               <Switch
                 accessibilityLabel="Sell this track"
-                disabled={!payoutsReady || busy}
+                disabled={!payoutsReady || !samplesCleared || busy}
                 ios_backgroundColor={theme.border}
                 onValueChange={(value) => {
+                  if (value && !samplesCleared) {
+                    return;
+                  }
                   setMonetize(value);
                   if (!value) {
                     setDownloadsRequirePurchase(false);
@@ -1530,11 +1607,11 @@ export function NewTrackScreen() {
                   Platform.OS === "android" ? theme.primary : undefined
                 }
                 trackColor={{ false: theme.border, true: theme.primary }}
-                value={payoutsReady && monetize}
+                value={payoutsReady && monetize && samplesCleared}
               />
             </View>
 
-            {payoutsReady && monetize ? (
+            {payoutsReady && monetize && samplesCleared ? (
               <View style={styles.subPanel}>
                 <Text style={[styles.subLabel, { color: theme.mutedText }]}>
                   Streaming access
@@ -1679,10 +1756,12 @@ export function NewTrackScreen() {
               </View>
               <Switch
                 accessibilityLabel="Buyers only downloads"
-                disabled={!downloadsAllowed || !payoutsReady || busy}
+                disabled={
+                  !downloadsAllowed || !payoutsReady || !samplesCleared || busy
+                }
                 ios_backgroundColor={theme.border}
                 onValueChange={(value) => {
-                  if (value && !payoutsReady) {
+                  if (value && (!payoutsReady || !samplesCleared)) {
                     return;
                   }
                   setDownloadsRequirePurchase(value);
@@ -2339,6 +2418,22 @@ const styles = StyleSheet.create({
   replaceButtonText: { fontSize: 11, fontWeight: "800" },
   rightsRow: { alignItems: "flex-start", flexDirection: "row", gap: 12 },
   rightsText: { flex: 1, fontSize: 13.5, fontWeight: "600", lineHeight: 19.5 },
+  sampleNotice: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 6,
+  },
+  sampleRow: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: 10,
+  },
+  sampleText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: "600",
+    lineHeight: 19,
+  },
   secondaryButton: {
     alignItems: "center",
     borderRadius: 15,

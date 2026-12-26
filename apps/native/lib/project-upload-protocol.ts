@@ -200,9 +200,11 @@ export const buildPhysicalReleases = ({
 ];
 
 export interface ProjectNewTrackInput {
+  readonly durationMs?: null | number;
   readonly fileUri?: string;
   readonly genre: string;
   readonly isrc?: null | string;
+  readonly samplesCleared?: boolean;
   readonly title: string;
 }
 
@@ -220,8 +222,10 @@ export interface CreateProjectPayload {
     downloadsAllowed: true;
     downloadsRequireFirstPlay: true;
     downloadsRequirePurchase: false;
+    durationMs?: number;
     genre: string;
     isrc?: string;
+    samplesCleared: boolean;
     streamingLinks: Record<string, never>;
     title: string;
   }[];
@@ -298,14 +302,22 @@ export const buildCreateProjectBody = ({
     isPublic: false,
     listeningAccess,
     newTracks: newTracks.map((track) => {
-      const isrc = trimmedOrUndefined(track.isrc);
+      const isrc = trimmedOrUndefined(track.isrc),
+        durationMs =
+          typeof track.durationMs === "number" &&
+          Number.isFinite(track.durationMs) &&
+          track.durationMs > 0
+            ? Math.round(track.durationMs)
+            : undefined;
 
       return {
         downloadsAllowed: true as const,
         downloadsRequireFirstPlay: true as const,
         downloadsRequirePurchase: false as const,
+        ...(durationMs === undefined ? {} : { durationMs }),
         genre: trimmedOrUndefined(track.genre) ?? "Hip-Hop/Rap",
         ...(isrc ? { isrc } : {}),
+        samplesCleared: track.samplesCleared === true,
         streamingLinks: {},
         title: track.title.trim(),
       };

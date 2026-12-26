@@ -319,7 +319,11 @@ export const OPTIONAL_AUDIO_COMPONENTS: readonly {
 export const SINGLE_TRACK_PRICE_USD = 1.29;
 
 export type TrackListeningAccess = "public" | "premium_or_purchased";
-export type TrackCreditRole = "artist" | "producer" | "songwriter";
+export type TrackCreditRole =
+  | "featured_artist"
+  | "performer"
+  | "producer"
+  | "songwriter";
 
 export interface TrackCreditInput {
   readonly alsoCreditAsWriter?: boolean;
@@ -355,6 +359,41 @@ export const normalizeStreamingLinks = (
     ...(spotify ? { spotify } : {}),
     ...(youtube ? { youtube } : {}),
   };
+};
+
+export interface CreatorCreditUser {
+  readonly email?: null | string;
+  readonly id: string;
+  readonly name?: null | string;
+}
+
+/** Creator auto-credit added as Performer on new tracks and projects. */
+export const buildCreatorPerformerCredit = (
+  user: CreatorCreditUser
+): TrackCreditInput => ({
+  alsoCreditAsWriter: true,
+  displayName: user.name || user.email || "Me",
+  ...(user.email ? { inviteEmail: user.email } : {}),
+  role: "performer",
+  userId: user.id,
+});
+
+/** Adds the signed-in creator as a Performer once, without duplicates. */
+export const ensureCreatorPerformerCredit = (
+  credits: readonly TrackCreditInput[],
+  user: CreatorCreditUser | null | undefined
+): TrackCreditInput[] => {
+  if (!user) {
+    return [...credits];
+  }
+
+  const alreadyCredited = credits.some(
+    (credit) => credit.role === "performer" && credit.userId === user.id
+  );
+
+  return alreadyCredited
+    ? [...credits]
+    : [buildCreatorPerformerCredit(user), ...credits];
 };
 
 /** Converts editor credit rows into the API's collaborator payload. */
@@ -448,6 +487,7 @@ export const buildCreateTrackBody = ({
   isForSale,
   isrc,
   listeningAccess = "public",
+  samplesCleared = false,
   streamingLinks,
   title,
 }: {
@@ -461,6 +501,7 @@ export const buildCreateTrackBody = ({
   isForSale: boolean;
   isrc?: null | string;
   listeningAccess?: TrackListeningAccess;
+  samplesCleared?: boolean;
   streamingLinks?: TrackStreamingLinksInput;
   title: string;
 }) => {
@@ -481,12 +522,13 @@ export const buildCreateTrackBody = ({
     downloadsRequirePurchase: requirePurchase,
     ...(exclusiveUntilIso ? { exclusiveUntil: exclusiveUntilIso } : {}),
     genre,
-    isForSale,
+    isForSale: isForSale && samplesCleared,
     isOpenVerse: false,
     isPublic: false,
     ...(cleanIsrc ? { isrc: cleanIsrc } : {}),
     listeningAccess,
-    ...(isForSale
+    samplesCleared,
+    ...(isForSale && samplesCleared
       ? {
           price: SINGLE_TRACK_PRICE_USD,
           priceCents: Math.round(SINGLE_TRACK_PRICE_USD * 100),

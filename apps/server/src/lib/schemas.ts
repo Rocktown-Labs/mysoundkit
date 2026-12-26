@@ -632,6 +632,7 @@ export const trackSummarySchema = z.object({
   downloadsRequireFirstPlay: z.boolean().default(false).optional(),
   downloadsRequirePurchase: z.boolean().default(true).optional(),
   duration: z.string(),
+  durationMs: z.number().int().nullable().optional(),
   fileAvailability: z
     .object({
       adlibs: z.boolean(),
@@ -681,6 +682,7 @@ export const trackSummarySchema = z.object({
   regionSlug: z.string().nullable().optional(),
   releaseAt: z.string().nullable().optional(),
   releaseStrategy: z.enum(["private", "publish_when_ready", "scheduled"]),
+  samplesCleared: z.boolean().optional(),
   slug: z.string(),
   streamingLinks: z
     .object({
@@ -944,6 +946,8 @@ export const catalogVisualContentSchema = z.object({
 
 export const collaboratorRoleSchema = z.enum([
   "artist",
+  "performer",
+  "featured_artist",
   "producer",
   "vocalist",
   "engineer",
@@ -2055,6 +2059,8 @@ export const trackCollaboratorInputSchema = z.object({
   name: z.string().min(1).optional(),
   role: z.enum([
     "artist",
+    "performer",
+    "featured_artist",
     "producer",
     "vocalist",
     "engineer",
@@ -2101,6 +2107,7 @@ export const createTrackBodySchema = z.object({
   purchaseMode: purchaseModeSchema.default("digital_download"),
   releaseAt: z.string().optional(),
   releaseStrategy: z.enum(["private", "publish_when_ready", "scheduled"]),
+  samplesCleared: z.boolean().default(false),
   sourceObjectKey: z.string().optional(),
   streamingLinks: z
     .object({
@@ -2414,6 +2421,7 @@ export const createProjectBodySchema = z.object({
         genre: z.string().min(1),
         isrc: z.string().optional(),
         mimeType: z.string().optional(),
+        samplesCleared: z.boolean().default(false),
         sizeBytes: z.number().int().nonnegative().optional(),
         streamingLinks: z
           .object({

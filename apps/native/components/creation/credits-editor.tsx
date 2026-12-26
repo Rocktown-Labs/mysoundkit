@@ -12,31 +12,33 @@ import {
   View,
 } from "react-native";
 
-import { authClient } from "@/lib/auth-client";
 import { NAV_THEME } from "@/lib/constants";
 import { usePeopleSearchQuery } from "@/lib/soundkit-api";
+import type {
+  TrackCreditInput,
+  TrackCreditRole,
+} from "@/lib/track-upload-protocol";
 import { useColorScheme } from "@/lib/use-color-scheme";
 
-export type CreditRole = "artist" | "producer" | "songwriter";
-
-export interface CreditEntry {
-  alsoCreditAsWriter?: boolean;
-  displayName: string;
-  inviteEmail?: string;
-  role: CreditRole;
-  splitBps?: number;
-  userId?: string;
-}
+export type CreditRole = TrackCreditRole;
+export type CreditEntry = TrackCreditInput;
 
 const ROLE_OPTIONS: readonly {
   readonly label: string;
   readonly shortLabel: string;
   readonly value: CreditRole;
 }[] = [
-  { label: "Artist", shortLabel: "Artist", value: "artist" },
+  { label: "Performer", shortLabel: "Performer", value: "performer" },
   { label: "Writer", shortLabel: "Writer", value: "songwriter" },
+  {
+    label: "Featured artist",
+    shortLabel: "Featured",
+    value: "featured_artist",
+  },
   { label: "Producer", shortLabel: "Producer", value: "producer" },
 ];
+
+const roleCanAlsoCreditAsWriter = (role: CreditRole) => role !== "songwriter";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 
@@ -63,9 +65,9 @@ export interface CreditsEditorProps {
 }
 
 /**
- * Native credits and splits editor mirroring web `credits-editor.tsx`:
- * role pills, people search with external add, writer toggle for artists,
- * optional split percentages, and removable credit rows.
+ * Native credits and splits editor: Performer, Writer, Featured artist, and
+ * Producer roles linked to real accounts with external name/email fallback,
+ * writer credit toggles, optional split percentages, and removable rows.
  */
 export function CreditsEditor({
   onChange,
@@ -75,19 +77,13 @@ export function CreditsEditor({
   const { colorScheme } = useColorScheme(),
     isDark = colorScheme === "dark",
     theme = isDark ? NAV_THEME.dark : NAV_THEME.light,
-    { data: session } = authClient.useSession(),
     [creditQuery, setCreditQuery] = useState(""),
-    [creditRole, setCreditRole] = useState<CreditRole>("artist"),
+    [creditRole, setCreditRole] = useState<CreditRole>("performer"),
     [alsoCreditAsWriter, setAlsoCreditAsWriter] = useState(true),
     [splitDrafts, setSplitDrafts] = useState<Record<number, string>>({}),
     trimmedQuery = creditQuery.trim(),
     peopleSearch = usePeopleSearchQuery(creditQuery),
-    searchActive = trimmedQuery.length >= 2,
-    selfAlreadyAdded = value.some(
-      (credit) =>
-        credit.role === "songwriter" &&
-        (credit.userId ? credit.userId === session?.user?.id : false)
-    );
+    searchActive = trimmedQuery.length >= 2;
 
   const addCredit = (entry: CreditEntry) => {
     const alreadyAdded = value.some(
@@ -106,21 +102,6 @@ export function CreditsEditor({
     void Haptics.selectionAsync();
   };
 
-  const addSelfAsWriter = () => {
-    const user = session?.user;
-
-    if (!user) {
-      return;
-    }
-
-    addCredit({
-      displayName: user.name || user.email || "Me",
-      ...(user.email ? { inviteEmail: user.email } : {}),
-      role: "songwriter",
-      userId: user.id,
-    });
-  };
-
   const addTypedCredit = () => {
     if (!trimmedQuery) {
       return;
@@ -129,7 +110,7 @@ export function CreditsEditor({
     const isEmail = EMAIL_PATTERN.test(trimmedQuery);
 
     addCredit({
-      ...(creditRole === "artist" ? { alsoCreditAsWriter } : {}),
+      ...(roleCanAlsoCreditAsWriter(creditRole) ? { alsoCreditAsWriter } : {}),
       displayName: trimmedQuery,
       ...(isEmail ? { inviteEmail: trimmedQuery } : {}),
       role: creditRole,
@@ -139,6 +120,20 @@ export function CreditsEditor({
   const removeCredit = (index: number) => {
     onChange(value.filter((_, creditIndex) => creditIndex !== index));
     setSplitDrafts({});
+    void Haptics.selectionAsync();
+  };
+
+  const toggleWriterCredit = (index: number) => {
+    onChange(
+      value.map((credit, creditIndex) =>
+        creditIndex === index
+          ? {
+              ...credit,
+              alsoCreditAsWriter: credit.alsoCreditAsWriter !== true,
+            }
+          : credit
+      )
+    );
     void Haptics.selectionAsync();
   };
 
@@ -169,27 +164,6 @@ export function CreditsEditor({
 
   return (
     <View style={styles.wrap}>
-      <View style={styles.quickRow}>
-        <Pressable
-          accessibilityRole="button"
-          disabled={selfAlreadyAdded}
-          onPress={addSelfAsWriter}
-          style={({ pressed }) => [
-            styles.quickChip,
-            {
-              backgroundColor: pressed ? theme.secondary : "transparent",
-              borderColor: theme.border,
-              opacity: selfAlreadyAdded ? 0.5 : 1,
-            },
-          ]}
-        >
-          <Ionicons color={theme.primary} name="person-add-outline" size={14} />
-          <Text style={[styles.quickChipText, { color: theme.text }]}>
-            {selfAlreadyAdded ? "Added as writer" : "Add me as writer"}
-          </Text>
-        </Pressable>
-      </View>
-
       <View style={styles.roleRow}>
         {ROLE_OPTIONS.map((option) => {
           const selected = creditRole === option.value;
@@ -229,12 +203,12 @@ export function CreditsEditor({
 
       <View style={styles.searchRow}>
         <TextInput
-          accessibilityLabel="Search artist or enter name"
+          accessibilityLabel="Search people or enter a name"
           autoCapitalize="words"
           autoCorrect={false}
           onChangeText={setCreditQuery}
           onSubmitEditing={addTypedCredit}
-          placeholder="Search artist or enter name"
+          placeholder="Search people or enter a name"
           placeholderTextColor={theme.mutedText}
           returnKeyType="done"
           selectionColor={theme.primary}
@@ -268,7 +242,7 @@ export function CreditsEditor({
         </Pressable>
       </View>
 
-      {creditRole === "artist" ? (
+      {roleCanAlsoCreditAsWriter(creditRole) ? (
         <Pressable
           accessibilityRole="checkbox"
           accessibilityState={{ checked: alsoCreditAsWriter }}
@@ -330,7 +304,7 @@ export function CreditsEditor({
                     key={person.userId}
                     onPress={() =>
                       addCredit({
-                        ...(creditRole === "artist"
+                        ...(roleCanAlsoCreditAsWriter(creditRole)
                           ? { alsoCreditAsWriter }
                           : {}),
                         displayName: name,
@@ -395,8 +369,7 @@ export function CreditsEditor({
         <View style={styles.creditList}>
           {value.map((credit, index) => {
             const supportsSplit =
-                showSplits &&
-                (credit.role === "artist" || credit.role === "songwriter"),
+                showSplits && roleCanAlsoCreditAsWriter(credit.role),
               splitValue =
                 splitDrafts[index] ?? formatSplitValue(credit.splitBps);
 
@@ -430,12 +403,56 @@ export function CreditsEditor({
                   >
                     {credit.displayName}
                   </Text>
-                  {credit.role === "artist" && credit.alsoCreditAsWriter ? (
-                    <Text
-                      style={[styles.creditSub, { color: theme.mutedText }]}
+                  {roleCanAlsoCreditAsWriter(credit.role) ? (
+                    <Pressable
+                      accessibilityLabel={`Also credit ${credit.displayName} as writer`}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{
+                        checked: credit.alsoCreditAsWriter === true,
+                      }}
+                      hitSlop={6}
+                      onPress={() => toggleWriterCredit(index)}
+                      style={styles.rowToggle}
                     >
-                      Also credited as writer
-                    </Text>
+                      <View
+                        style={[
+                          styles.rowCheckbox,
+                          {
+                            backgroundColor:
+                              credit.alsoCreditAsWriter === true
+                                ? theme.primary
+                                : "transparent",
+                            borderColor:
+                              credit.alsoCreditAsWriter === true
+                                ? theme.primary
+                                : theme.border,
+                          },
+                        ]}
+                      >
+                        {credit.alsoCreditAsWriter === true ? (
+                          <Ionicons
+                            color={theme.primaryForeground}
+                            name="checkmark"
+                            size={9}
+                          />
+                        ) : null}
+                      </View>
+                      <Text
+                        style={[
+                          styles.creditSub,
+                          {
+                            color:
+                              credit.alsoCreditAsWriter === true
+                                ? theme.primary
+                                : theme.mutedText,
+                          },
+                        ]}
+                      >
+                        {credit.alsoCreditAsWriter === true
+                          ? "Also credited as writer"
+                          : "Also credit as writer"}
+                      </Text>
+                    </Pressable>
                   ) : null}
                   {credit.inviteEmail && !credit.userId ? (
                     <Text
@@ -577,18 +594,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 12,
   },
-  quickChip: {
-    alignItems: "center",
-    alignSelf: "flex-start",
-    borderRadius: 999,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  quickChipText: { fontSize: 12.5, fontWeight: "700" },
-  quickRow: { flexDirection: "row" },
   removeButton: {
     alignItems: "center",
     height: 28,
@@ -603,6 +608,20 @@ const styles = StyleSheet.create({
   },
   rolePillText: { fontSize: 12.5, fontWeight: "700" },
   roleRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  rowCheckbox: {
+    alignItems: "center",
+    borderRadius: 4,
+    borderWidth: 1,
+    height: 13,
+    justifyContent: "center",
+    width: 13,
+  },
+  rowToggle: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    gap: 5,
+  },
   searchRow: { flexDirection: "row", gap: 8 },
   splitInput: {
     borderRadius: 9,

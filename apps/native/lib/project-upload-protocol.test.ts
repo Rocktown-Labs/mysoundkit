@@ -113,8 +113,19 @@ describe("native project upload protocol", () => {
       isForSale: true,
       listeningAccess: "premium_or_purchased",
       newTracks: [
-        { genre: "R&B/Soul", isrc: " USRC17607839 ", title: " First Light " },
-        { genre: "Pop", title: "Second Wind" },
+        {
+          durationMs: 185_000,
+          genre: "R&B/Soul",
+          isrc: " USRC17607839 ",
+          samplesCleared: true,
+          title: " First Light ",
+        },
+        {
+          durationMs: null,
+          genre: "Pop",
+          samplesCleared: false,
+          title: "Second Wind",
+        },
       ],
       physicalReleases: buildPhysicalReleases({
         cdEnabled: true,
@@ -151,13 +162,16 @@ describe("native project upload protocol", () => {
           downloadsAllowed: true,
           downloadsRequireFirstPlay: true,
           downloadsRequirePurchase: false,
+          durationMs: 185_000,
           genre: "R&B/Soul",
           isrc: "USRC17607839",
+          samplesCleared: true,
           streamingLinks: {},
           title: "First Light",
         },
         {
           genre: "Pop",
+          samplesCleared: false,
           streamingLinks: {},
           title: "Second Wind",
         },
