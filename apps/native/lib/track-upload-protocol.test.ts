@@ -1,0 +1,237 @@
+/* eslint-disable one-var, sort-vars */
+import { describe, expect, it } from "vitest";
+
+import {
+  buildCompleteMultipartXml,
+  buildCreateTrackBody,
+  buildFinalizeUploadBody,
+  getUploadErrorMessage,
+  getUploadPartRange,
+  normalizeEtag,
+  parseSignedUploadResponse,
+  resolveTrackReleasePlan,
+} from "./track-upload-protocol";
+
+const file = {
+  name: "midnight-drive-master.wav",
+  size: 3_528_078,
+  type: "audio/wav",
+  uri: "file:///tmp/midnight-drive-master.wav",
+};
+
+describe("native track upload protocol", () => {
+  it("parses a single presigned upload response", () => {
+    const target = parseSignedUploadResponse(
+      {
+        files: [
+          {
+            file: {
+              name: file.name,
+              objectInfo: { key: "tracks/user/track/source/key.wav" },
+              size: file.size,
+              type: file.type,
+            },
+            signedUrl: "https://storage.test/put/key",
+          },
+        ],
+      },
+      file
+    );
+
+    expect(target).toMatchObject({
+      key: "tracks/user/track/source/key.wav",
+      kind: "single",
+      signedUrl: "https://storage.test/put/key",
+    });
+  });
+
+  it("parses and sorts a multipart upload response", () => {
+    const target = parseSignedUploadResponse(
+      {
+        multipart: {
+          files: [
+            {
+              abortSignedUrl: "https://storage.test/abort",
+              completeSignedUrl: "https://storage.test/complete",
+              file: {
+                name: file.name,
+                objectInfo: { key: "tracks/user/track/source/key.wav" },
+                size: file.size,
+                type: file.type,
+              },
+              parts: [
+                {
+                  partNumber: 2,
+                  signedUrl: "https://storage.test/part/2",
+                  size: 100,
+                },
+                {
+                  partNumber: 1,
+                  signedUrl: "https://storage.test/part/1",
+                  size: 200,
+                },
+              ],
+              uploadId: "upload-1",
+            },
+          ],
+          partSize: 200,
+        },
+      },
+      file
+    );
+
+    expect(target.kind).toBe("multipart");
+    expect(target.partSize).toBe(200);
+    expect(target.completeSignedUrl).toBe("https://storage.test/complete");
+    expect(target.parts?.map((part) => part.partNumber)).toEqual([1, 2]);
+  });
+
+  it("throws when the server returns no upload targets", () => {
+    expect(() => parseSignedUploadResponse({ files: [] }, file)).toThrow(
+      /No pre-signed URLs/u
+    );
+  });
+
+  it("extracts API error messages from error envelopes", () => {
+    expect(
+      getUploadErrorMessage(403, {
+        error: {
+          message: "Track upload authorization failed.",
+          type: "forbidden",
+        },
+      })
+    ).toBe("Track upload authorization failed.");
+    expect(getUploadErrorMessage(500, null, "Upload could not start.")).toBe(
+      "Upload could not start. (HTTP 500)"
+    );
+  });
+
+  it("computes multipart byte ranges", () => {
+    expect(
+      getUploadPartRange({
+        fileSize: 250,
+        part: { partNumber: 2, size: 100 },
+        partSize: 200,
+      })
+    ).toEqual({ end: 250, start: 200 });
+  });
+
+  it("builds and normalizes the multipart completion XML", () => {
+    expect(normalizeEtag('"abc123"')).toBe("abc123");
+    expect(
+      buildCompleteMultipartXml([
+        { etag: '"part-2"', number: 2 },
+        { etag: '"part-1"', number: 1 },
+      ])
+    ).toBe(
+      "<CompleteMultipartUpload><Part><ETag>part-1</ETag><PartNumber>1</PartNumber></Part><Part><ETag>part-2</ETag><PartNumber>2</PartNumber></Part></CompleteMultipartUpload>"
+    );
+  });
+
+  it("creates a private draft track payload matching web fields", () => {
+    expect(
+      buildCreateTrackBody({
+        genre: "Hip-Hop/Rap",
+        isForSale: false,
+        title: "Midnight Drive",
+      })
+    ).toMatchObject({
+      catalogItemType: "single",
+      genre: "Hip-Hop/Rap",
+      isForSale: false,
+      isPublic: false,
+      listeningAccess: "public",
+      productionStatus: "demo",
+      releaseStrategy: "private",
+      title: "Midnight Drive",
+    });
+    expect(
+      buildCreateTrackBody({
+        genre: "Pop",
+        isForSale: true,
+        title: "Paid",
+      })
+    ).toMatchObject({ price: 1.29, priceCents: 129 });
+  });
+
+  it("maps release plans the same way as the web form", () => {
+    const scheduledAt = new Date("2027-01-08T12:00:00.000Z");
+
+    expect(
+      resolveTrackReleasePlan({
+        isPublicRelease: false,
+        releaseAt: scheduledAt,
+      })
+    ).toEqual({
+      isPublic: false,
+      productionStatus: "demo",
+      releaseStrategy: "private",
+    });
+    expect(
+      resolveTrackReleasePlan({ isPublicRelease: true, releaseAt: null })
+    ).toEqual({
+      isPublic: true,
+      productionStatus: "complete",
+      releaseAt: undefined,
+      releaseStrategy: "publish_when_ready",
+    });
+    expect(
+      resolveTrackReleasePlan({ isPublicRelease: true, releaseAt: scheduledAt })
+    ).toEqual({
+      isPublic: true,
+      productionStatus: "complete",
+      releaseAt: "2027-01-08T12:00:00.000Z",
+      releaseStrategy: "scheduled",
+    });
+  });
+
+  it("builds the finalize-upload payload with cover, master, and settlement", () => {
+    const body = buildFinalizeUploadBody({
+      cover: {
+        fileName: "cover.jpg",
+        mimeType: "image/jpeg",
+        objectKey: "uploads/user/cover.jpg",
+        sizeBytes: 41_156,
+      },
+      master: {
+        fileName: "midnight-drive-master.wav",
+        mimeType: "audio/wav",
+        objectKey: "tracks/user/track/source/master.wav",
+        sizeBytes: 3_528_078,
+      },
+      mediaBaseUrl: "https://media.mysoundkit.test",
+      settlement: {
+        enrichLyrics: true,
+        release: resolveTrackReleasePlan({
+          isPublicRelease: true,
+          releaseAt: null,
+        }),
+        requireCoverArt: true,
+      },
+    });
+
+    expect(body.assets).toHaveLength(2);
+    expect(body.assets[0]).toMatchObject({
+      assetKind: "cover_art",
+      metadata: {
+        originalFileName: "cover.jpg",
+        url: "https://media.mysoundkit.test/uploads/user/cover.jpg",
+      },
+      status: "ready",
+      storageProvider: "r2",
+    });
+    expect(body.assets[1]).toMatchObject({
+      assetKind: "master",
+      metadata: { originalFileName: "midnight-drive-master.wav" },
+      sizeBytes: 3_528_078,
+      status: "uploaded",
+    });
+    expect(body.settlement).toEqual({
+      enrichLyrics: true,
+      isPublic: true,
+      productionStatus: "complete",
+      releaseStrategy: "publish_when_ready",
+      requireCoverArt: true,
+    });
+  });
+});

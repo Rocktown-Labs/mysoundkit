@@ -80,6 +80,10 @@ const artistGet = apiClient.v1.artists[":username"].$get,
   projectsGet = apiClient.v1.projects.index.$get,
   publicProjectGet = apiClient.v1.projects.public[":projectId"].$get,
   publicProjectsGet = apiClient.v1.projects.public.$get,
+  sellerStatusGet = apiClient.v1.seller.status.$get,
+  trackCreatePost = apiClient.v1.tracks.index.$post,
+  trackFinalizeUploadPost =
+    apiClient.v1.tracks[":trackId"]["finalize-upload"].$post,
   trackGet = apiClient.v1.tracks[":trackId"].$get,
   tracksGet = apiClient.v1.tracks.index.$get,
   videoGet = apiClient.v1.videos[":videoId"].$get,
@@ -165,6 +169,22 @@ export type BillingPortalResponse = InferResponseType<
 >;
 
 export type ProjectSummary = InferResponseType<typeof projectsGet, 200>[number];
+export type CreateTrackBody = InferRequestType<typeof trackCreatePost>["json"];
+export type FinalizeTrackUploadBody = InferRequestType<
+  typeof trackFinalizeUploadPost
+>["json"];
+export type FinalizeTrackUploadResponse = InferResponseType<
+  typeof trackFinalizeUploadPost,
+  200
+>;
+export type CreatedTrackResponse = InferResponseType<
+  typeof trackCreatePost,
+  201
+>;
+export type SellerStatusResponse = InferResponseType<
+  typeof sellerStatusGet,
+  200
+>;
 export type MeDetail = InferResponseType<typeof meGet, 200>;
 export type EntitlementSummary = InferResponseType<
   typeof meEntitlementsGet,
@@ -766,6 +786,55 @@ export const useDashboardTracksQuery = (enabled: boolean) =>
       rpcJson(await tracksGet({ query: {} })) as Promise<TrackSummary[]>,
     queryKey: ["dashboard", "tracks"],
   });
+
+export const useSellerStatusQuery = (enabled: boolean) =>
+  useQuery({
+    enabled,
+    queryFn: async () =>
+      rpcJson(await sellerStatusGet()) as Promise<SellerStatusResponse>,
+    queryKey: ["seller", "status"],
+    staleTime: 60 * 1000,
+  });
+
+export const useCreateTrackMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (body: CreateTrackBody) =>
+      rpcJson(
+        await trackCreatePost({ json: body })
+      ) as Promise<CreatedTrackResponse>,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["dashboard", "tracks"] }),
+        queryClient.invalidateQueries({ queryKey: ["me"] }),
+      ]);
+    },
+  });
+};
+
+export const useFinalizeTrackUploadMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      body,
+      trackId,
+    }: {
+      body: FinalizeTrackUploadBody;
+      trackId: string;
+    }) =>
+      rpcJson(
+        await trackFinalizeUploadPost({ json: body, param: { trackId } })
+      ) as Promise<FinalizeTrackUploadResponse>,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["dashboard", "tracks"] }),
+        queryClient.invalidateQueries({ queryKey: ["me"] }),
+      ]);
+    },
+  });
+};
 
 export const useDashboardProjectsQuery = (enabled: boolean) =>
   useQuery({

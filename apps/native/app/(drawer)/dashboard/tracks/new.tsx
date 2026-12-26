@@ -1,13 +1,5 @@
-import { NativePlaceholderScreen } from "@/components/native-placeholder-screen";
+import { NewTrackScreen } from "@/components/tracks/new-track-screen";
 
-export default function NewTrackScreen() {
-  return (
-    <NativePlaceholderScreen
-      description="Upload a song, cover artwork, and release details."
-      route="/dashboard/tracks/new"
-      section="Dashboard"
-      sectionHref="/dashboard"
-      title="New Track"
-    />
-  );
+export default function NewTrackRoute() {
+  return <NewTrackScreen />;
 }

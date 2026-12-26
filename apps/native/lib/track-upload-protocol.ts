@@ -1,0 +1,447 @@
+/* oxlint-disable one-var, sort-vars, unicorn/no-array-sort */
+/* eslint-disable one-var, sort-vars, unicorn/no-array-sort */
+/**
+ * Wire protocol for Better Upload (`/v1/uploads/*`) without React Native
+ * imports so the parsing and multipart rules can be unit tested in Node.
+ */
+
+export interface UploadFileDescriptor {
+  readonly name: string;
+  readonly size: number;
+  readonly type: string;
+  readonly uri: string;
+}
+
+export interface SignedUploadPart {
+  readonly partNumber: number;
+  readonly signedUrl: string;
+  readonly size: number;
+}
+
+export interface SignedUploadTarget {
+  readonly abortSignedUrl?: string;
+  readonly completeSignedUrl?: string;
+  readonly fileName: string;
+  readonly key: string;
+  readonly kind: "multipart" | "single";
+  readonly partSize?: number;
+  readonly parts?: readonly SignedUploadPart[];
+  readonly signedUrl?: string;
+  readonly size: number;
+  readonly type: string;
+  readonly uploadId?: string;
+}
+
+export interface UploadedPart {
+  readonly etag: string;
+  readonly number: number;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null,
+  asRecord = (value: unknown): Record<string, unknown> =>
+    isRecord(value) ? value : {},
+  asString = (value: unknown): string =>
+    typeof value === "string" ? value : "",
+  asNumber = (value: unknown): number =>
+    typeof value === "number" && Number.isFinite(value) ? value : 0,
+  getObjectInfoKey = (file: unknown) =>
+    asString(asRecord(asRecord(file).objectInfo).key),
+  matchesFile = (
+    entry: Record<string, unknown>,
+    file: UploadFileDescriptor
+  ) => {
+    const meta = asRecord(entry.file);
+
+    return (
+      asString(meta.name) === file.name &&
+      asNumber(meta.size) === file.size &&
+      asString(meta.type) === file.type
+    );
+  },
+  parseParts = (entry: Record<string, unknown>): SignedUploadPart[] => {
+    const rawParts = Array.isArray(entry.parts) ? entry.parts : [];
+
+    return rawParts
+      .map((rawPart) => {
+        const part = asRecord(rawPart);
+
+        return {
+          partNumber: asNumber(part.partNumber),
+          signedUrl: asString(part.signedUrl),
+          size: asNumber(part.size),
+        };
+      })
+      .filter((part) => part.partNumber > 0 && part.signedUrl.length > 0)
+      .sort((left, right) => left.partNumber - right.partNumber);
+  };
+
+/**
+ * Normalizes either response shape Better Upload can return:
+ * a regular presigned PUT (`files`) or an S3 multipart upload (`multipart`).
+ */
+export const parseSignedUploadResponse = (
+  payload: unknown,
+  file: UploadFileDescriptor
+): SignedUploadTarget => {
+  const root = asRecord(payload),
+    multipart = asRecord(root.multipart),
+    multipartFiles = Array.isArray(multipart.files) ? multipart.files : null,
+    singleFiles = Array.isArray(root.files) ? root.files : null;
+
+  if (multipartFiles) {
+    const entry = multipartFiles
+      .map(asRecord)
+      .find((candidate) => matchesFile(candidate, file));
+
+    if (entry) {
+      const parts = parseParts(entry),
+        key = getObjectInfoKey(entry.file);
+
+      if (parts.length === 0 || !key) {
+        throw new Error("No pre-signed URLs returned from server.");
+      }
+
+      return {
+        abortSignedUrl: asString(entry.abortSignedUrl) || undefined,
+        completeSignedUrl: asString(entry.completeSignedUrl) || undefined,
+        fileName: file.name,
+        key,
+        kind: "multipart",
+        partSize: asNumber(multipart.partSize) || file.size,
+        parts,
+        size: file.size,
+        type: file.type,
+        uploadId: asString(entry.uploadId) || undefined,
+      };
+    }
+  }
+
+  if (singleFiles) {
+    const entry = singleFiles
+      .map(asRecord)
+      .find((candidate) => matchesFile(candidate, file));
+
+    if (entry) {
+      const signedUrl = asString(entry.signedUrl),
+        key = getObjectInfoKey(entry.file);
+
+      if (!signedUrl || !key) {
+        throw new Error("No pre-signed URLs returned from server.");
+      }
+
+      return {
+        fileName: file.name,
+        key,
+        kind: "single",
+        signedUrl,
+        size: file.size,
+        type: file.type,
+      };
+    }
+  }
+
+  throw new Error(
+    "No pre-signed URLs returned from server. Check your upload router config."
+  );
+};
+
+/** Extracts the most useful message from an error response body. */
+export const getUploadErrorMessage = (
+  status: number,
+  payload: unknown,
+  fallback = "Upload failed."
+): string => {
+  const root = asRecord(payload),
+    nestedError = asRecord(root.error),
+    message =
+      asString(nestedError.message) ||
+      asString(root.message) ||
+      asString(root.error);
+
+  return message || `${fallback} (HTTP ${status})`;
+};
+
+/** Mirrors the Better Upload web client's byte range math. */
+export const getUploadPartRange = ({
+  fileSize,
+  part,
+  partSize,
+}: {
+  fileSize: number;
+  part: { partNumber: number; size: number };
+  partSize: number;
+}) => {
+  const start = (part.partNumber - 1) * partSize;
+
+  return { end: Math.min(start + part.size, fileSize), start };
+};
+
+/** R2 returns ETags with quotes; the CompleteMultipartUpload XML wants them bare. */
+export const normalizeEtag = (etag: string | null | undefined) =>
+  (etag ?? "").trim().replaceAll('"', "");
+
+export const buildCompleteMultipartXml = (
+  parts: readonly UploadedPart[]
+): string => {
+  const sorted = [...parts].sort((left, right) => left.number - right.number),
+    partXml = sorted
+      .map(
+        (part) =>
+          `<Part><ETag>${normalizeEtag(part.etag)}</ETag><PartNumber>${part.number}</PartNumber></Part>`
+      )
+      .join("");
+
+  return `<CompleteMultipartUpload>${partXml}</CompleteMultipartUpload>`;
+};
+
+export const formatFileSize = (bytes: number): string => {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return "0 MB";
+  }
+
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+export const TRACK_GENRES = [
+  "Afrobeats",
+  "Electronic",
+  "Hip-Hop/Rap",
+  "Jazz",
+  "Latin",
+  "Pop",
+  "R&B/Soul",
+  "Rock",
+  "Spoken Word",
+] as const;
+
+export type TrackGenre = (typeof TRACK_GENRES)[number];
+
+export const DEFAULT_TRACK_GENRE: TrackGenre = "Hip-Hop/Rap";
+
+export type OptionalAudioComponentKind =
+  | "instrumental"
+  | "stems"
+  | "vocal_stem"
+  | "adlib"
+  | "alternate_mix"
+  | "clean"
+  | "verse_vocal"
+  | "session_file"
+  | "midi"
+  | "reference_audio";
+
+export const OPTIONAL_AUDIO_COMPONENTS: readonly {
+  readonly description: string;
+  readonly kind: OptionalAudioComponentKind;
+  readonly label: string;
+}[] = [
+  {
+    description: "Backing track without lead vocals",
+    kind: "instrumental",
+    label: "Instrumental",
+  },
+  {
+    description: "Separated vocal and instrumental tracks (.zip or audio)",
+    kind: "stems",
+    label: "Stems",
+  },
+  {
+    description: "Isolated lead or backing vocals",
+    kind: "vocal_stem",
+    label: "Vocal stem",
+  },
+  {
+    description: "Clean version without explicit lyrics",
+    kind: "clean",
+    label: "Clean version",
+  },
+];
+
+/** Single-track download price, matching web `SINGLE_PRICE_USD`. */
+export const SINGLE_TRACK_PRICE_USD = 1.29;
+
+export interface TrackReleasePlan {
+  readonly isPublic: boolean;
+  readonly productionStatus: "complete" | "demo";
+  readonly releaseAt?: string;
+  readonly releaseStrategy: "private" | "publish_when_ready" | "scheduled";
+}
+
+/**
+ * Mirrors the web form's status/release mapping: a public track with a scheduled
+ * date becomes `scheduled`, otherwise `publish_when_ready`; drafts stay private.
+ */
+export const resolveTrackReleasePlan = ({
+  isPublicRelease,
+  releaseAt,
+}: {
+  isPublicRelease: boolean;
+  releaseAt?: Date | null;
+}): TrackReleasePlan => {
+  if (!isPublicRelease) {
+    return {
+      isPublic: false,
+      productionStatus: "demo",
+      releaseStrategy: "private",
+    };
+  }
+
+  const scheduledAt = releaseAt ? releaseAt.toISOString() : undefined;
+
+  return {
+    isPublic: true,
+    productionStatus: "complete",
+    releaseAt: scheduledAt,
+    releaseStrategy: scheduledAt ? "scheduled" : "publish_when_ready",
+  };
+};
+
+export interface TrackDraftPayload {
+  readonly assets?: never;
+  readonly genre: string;
+  readonly isForSale: boolean;
+  readonly isPublic: boolean;
+  readonly price?: number;
+  readonly priceCents?: number;
+  readonly productionStatus: "demo";
+  readonly releaseStrategy: "private";
+  readonly title: string;
+}
+
+/** Body for `POST /v1/tracks` — always creates a private draft first, as web does. */
+export const buildCreateTrackBody = ({
+  genre,
+  isForSale,
+  title,
+}: {
+  genre: string;
+  isForSale: boolean;
+  title: string;
+}) => ({
+  assetIds: [] as string[],
+  catalogItemType: "single" as const,
+  collaborators: [],
+  downloadsAllowed: true,
+  downloadsRequireFirstPlay: true,
+  downloadsRequirePurchase: false,
+  genre,
+  isForSale,
+  isOpenVerse: false,
+  isPublic: false,
+  listeningAccess: "public" as const,
+  ...(isForSale
+    ? {
+        price: SINGLE_TRACK_PRICE_USD,
+        priceCents: Math.round(SINGLE_TRACK_PRICE_USD * 100),
+      }
+    : {}),
+  productionStatus: "demo" as const,
+  purchaseMode: "digital_download" as const,
+  releaseStrategy: "private" as const,
+  streamingLinks: {},
+  title,
+});
+
+export interface FinalizeAssetUpload {
+  readonly assetKind: "cover_art" | "master" | OptionalAudioComponentKind;
+  readonly metadata?: Record<string, unknown>;
+  readonly mimeType: string;
+  readonly objectKey: string;
+  readonly sizeBytes?: number;
+  readonly status: "ready" | "uploaded";
+  readonly storageProvider: "r2";
+}
+
+/** Body for `POST /v1/tracks/{trackId}/finalize-upload`, matching web's payload. */
+export const buildFinalizeUploadBody = ({
+  cover,
+  master,
+  mediaBaseUrl,
+  optionalComponents,
+  settlement,
+}: {
+  mediaBaseUrl: string;
+  cover?: {
+    fileName: string;
+    mimeType: string;
+    objectKey: string;
+    sizeBytes?: number;
+  };
+  master: {
+    fileName: string;
+    mimeType: string;
+    objectKey: string;
+    sizeBytes: number;
+  };
+  optionalComponents?: readonly {
+    assetKind: OptionalAudioComponentKind;
+    fileName: string;
+    mimeType: string;
+    objectKey: string;
+    sizeBytes: number;
+  }[];
+  settlement: {
+    enrichLyrics: boolean;
+    requireCoverArt: boolean;
+    release: TrackReleasePlan;
+  };
+}) => ({
+  assets: [
+    ...(cover
+      ? [
+          {
+            assetKind: "cover_art" as const,
+            metadata: {
+              originalFileName: cover.fileName,
+              url: `${mediaBaseUrl}/${cover.objectKey}`,
+            },
+            mimeType: cover.mimeType || "image/jpeg",
+            objectKey: cover.objectKey,
+            ...(cover.sizeBytes === undefined
+              ? {}
+              : { sizeBytes: cover.sizeBytes }),
+            status: "ready" as const,
+            storageProvider: "r2" as const,
+          },
+        ]
+      : []),
+    {
+      assetKind: "master" as const,
+      metadata: {
+        originalFileName: master.fileName,
+      },
+      mimeType: master.mimeType || "audio/mpeg",
+      objectKey: master.objectKey,
+      sizeBytes: master.sizeBytes,
+      status: "uploaded" as const,
+      storageProvider: "r2" as const,
+    },
+    ...(optionalComponents ?? []).map((component) => ({
+      assetKind: component.assetKind,
+      metadata: {
+        originalFileName: component.fileName,
+        url: `${mediaBaseUrl}/${component.objectKey}`,
+      },
+      mimeType: component.mimeType || "application/octet-stream",
+      objectKey: component.objectKey,
+      sizeBytes: component.sizeBytes,
+      status: "ready" as const,
+      storageProvider: "r2" as const,
+    })),
+  ],
+  settlement: {
+    enrichLyrics: settlement.enrichLyrics,
+    isPublic: settlement.release.isPublic,
+    productionStatus: settlement.release.productionStatus,
+    ...(settlement.release.releaseAt
+      ? { releaseAt: settlement.release.releaseAt }
+      : {}),
+    releaseStrategy: settlement.release.releaseStrategy,
+    requireCoverArt: settlement.requireCoverArt,
+  },
+});
