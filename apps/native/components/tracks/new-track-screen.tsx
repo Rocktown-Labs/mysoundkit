@@ -1953,6 +1953,7 @@ export function NewTrackScreen() {
     return (
       <>
         <CreditsEditor
+          creatorUserId={sessionUserId}
           onChange={(nextCredits) => {
             setCredits([...nextCredits]);
             clearError();

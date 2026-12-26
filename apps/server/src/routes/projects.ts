@@ -1,4 +1,4 @@
-/* eslint-disable complexity, unicorn/max-nested-calls, sort-vars, one-var, no-nested-ternary, unicorn/no-nested-ternary, unicorn/no-await-expression-member, unicorn/no-negated-condition */
+/* eslint-disable complexity, unicorn/max-nested-calls, sort-vars, one-var, no-nested-ternary, unicorn/no-nested-ternary, unicorn/no-await-expression-member, unicorn/no-negated-condition, unicorn/prefer-ternary */
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { createDb, isDatabaseConfigured } from "@soundkit/db";
 import {
@@ -512,7 +512,10 @@ app.openapi(
       );
     if (hasInvalidTrackObject || hasInvalidProjectObject) {
       return c.json(
-        { message: "An uploaded object does not belong to this user." },
+        {
+          message:
+            "One of these files isn't from your upload. Upload it again.",
+        },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -552,7 +555,10 @@ app.openapi(
             );
         if (sourceTracks.length !== existingTrackIds.length) {
           return c.json(
-            { message: "One or more selected tracks is unavailable." },
+            {
+              message:
+                "One or more of the tracks you chose isn't available. Refresh your library and try again.",
+            },
             HttpStatusCodes.BAD_REQUEST
           );
         }
@@ -936,7 +942,7 @@ app.openapi(
           message:
             error instanceof Error
               ? error.message
-              : "Failed to create project record.",
+              : "We couldn't create your project. Please try again.",
         },
         HttpStatusCodes.INTERNAL_SERVER_ERROR
       );
@@ -990,7 +996,7 @@ app.openapi(
 
     if (!isDatabaseConfigured()) {
       return c.json(
-        { message: "Database is not configured." },
+        { message: "SoundKit isn't available right now. Please try again." },
         HttpStatusCodes.NOT_FOUND
       );
     }
@@ -1070,7 +1076,7 @@ app.openapi(
       if (!readiness.isReady) {
         return c.json(
           {
-            message: `Project is not ready to release: ${readiness.missing.join(" ")}`,
+            message: `This project isn't ready to release yet. ${readiness.missing.join(" ")}`,
           },
           HttpStatusCodes.CONFLICT
         );
@@ -1142,7 +1148,9 @@ app.openapi(
         )
       ) {
         return c.json(
-          { message: "Cover artwork does not belong to this user." },
+          {
+            message: "This cover art isn't from your upload. Upload it again.",
+          },
           HttpStatusCodes.BAD_REQUEST
         );
       }
@@ -1348,7 +1356,10 @@ app.openapi(
 
     if (!matchesProject) {
       return c.json(
-        { message: "Track order must include every project track once." },
+        {
+          message:
+            "The new track order must include every track in this project once.",
+        },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -1457,7 +1468,7 @@ app.openapi(
       !body.objectKey.startsWith(`uploads/${user.id}/`)
     ) {
       return c.json(
-        { message: "Uploaded project asset does not belong to this user." },
+        { message: "This file isn't from your upload. Upload it again." },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -1465,7 +1476,7 @@ app.openapi(
     const object = await c.env.MEDIA_BUCKET?.head(body.objectKey);
     if (c.env.MEDIA_BUCKET && !object) {
       return c.json(
-        { message: "Uploaded project asset was not found in storage." },
+        { message: "We couldn't find this file. Upload it again." },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -2160,7 +2171,7 @@ app.openapi(
       !body.sourceObjectKey.startsWith(`uploads/${user.id}/`)
     ) {
       return c.json(
-        { message: "Uploaded project track does not belong to this user." },
+        { message: "This track file isn't from your upload. Upload it again." },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -2168,7 +2179,7 @@ app.openapi(
     const uploadedObject = await c.env.MEDIA_BUCKET?.head(body.sourceObjectKey);
     if (!uploadedObject) {
       return c.json(
-        { message: "Uploaded project track was not found in storage." },
+        { message: "We couldn't find this track file. Upload it again." },
         HttpStatusCodes.NOT_FOUND
       );
     }
@@ -2354,7 +2365,7 @@ app.openapi(
         await db
           .update(trackStemJobs)
           .set({
-            error: { message: "Workflow binding unavailable." },
+            error: { message: "Lyrics and stems aren't available right now." },
             status: "failed",
           })
           .where(eq(trackStemJobs.inputAssetId, masterAssetId));
@@ -2364,7 +2375,9 @@ app.openapi(
       await db
         .update(trackStemJobs)
         .set({
-          error: { message: "Workflow launch failed." },
+          error: {
+            message: "Lyrics and stems couldn't start. Try again later.",
+          },
           status: "failed",
         })
         .where(eq(trackStemJobs.inputAssetId, masterAssetId));
@@ -2514,7 +2527,7 @@ app.openapi(
       return c.json(
         {
           message:
-            "One or more selected uploads is unavailable or does not have an uploaded master.",
+            "One or more of the tracks you chose isn't available or doesn't have an uploaded audio file.",
         },
         HttpStatusCodes.BAD_REQUEST
       );

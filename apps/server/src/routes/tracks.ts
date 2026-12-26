@@ -131,7 +131,7 @@ import { isAllowedUploadKeyForAssetKind } from "@/routes/uploads";
 const TRACK_RECOVERY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000,
   app = new OpenAPIHono<AppEnv>(),
   databaseUnavailableMessage = {
-    message: "Database is not configured.",
+    message: "SoundKit isn't available right now. Please try again.",
   },
   formatDuration = (durationMs: number | null) => {
     if (!durationMs) {
@@ -564,7 +564,9 @@ const TRACK_RECOVERY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000,
       await db
         .update(trackStemJobs)
         .set({
-          error: { message: "Workflow launch failed." },
+          error: {
+            message: "Lyrics and stems couldn't start. Try again later.",
+          },
           status: "failed",
         })
         .where(eq(trackStemJobs.inputAssetId, masterAsset.id));
@@ -578,7 +580,7 @@ const TRACK_RECOVERY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000,
       await db
         .update(trackStemJobs)
         .set({
-          error: { message: "Workflow binding unavailable." },
+          error: { message: "Lyrics and stems aren't available right now." },
           status: "failed",
         })
         .where(eq(trackStemJobs.inputAssetId, masterAsset.id));
@@ -1113,7 +1115,10 @@ app.openapi(
     }
 
     if (!isDatabaseConfigured()) {
-      return c.json({ message: "Database is not configured." }, 404);
+      return c.json(
+        { message: "SoundKit isn't available right now. Please try again." },
+        404
+      );
     }
 
     const { trackId } = c.req.valid("param"),
@@ -1305,7 +1310,7 @@ app.openapi(
               code: "setup_required" as const,
               message:
                 accountLink.accountLinkUrl ??
-                "Stripe Connect onboarding is required before publishing tracks for sale.",
+                "Set up payouts before you can sell tracks.",
             },
             HttpStatusCodes.FORBIDDEN
           );
@@ -1513,7 +1518,7 @@ app.openapi(
           message:
             error instanceof Error
               ? error.message
-              : "Failed to create track record.",
+              : "We couldn't create your track. Please try again.",
         },
         HttpStatusCodes.INTERNAL_SERVER_ERROR
       );
@@ -1571,7 +1576,7 @@ app.openapi(
 
     if (!isDatabaseConfigured()) {
       return c.json(
-        { message: "Database is not configured." },
+        { message: "SoundKit isn't available right now. Please try again." },
         HttpStatusCodes.NOT_FOUND
       );
     }
@@ -1652,7 +1657,7 @@ app.openapi(
           {
             code: "MEDIA_NOT_READY",
             message:
-              "SoundKit is still preparing the streaming version. Retry processing before releasing this track.",
+              "This track is still getting ready to play. Try again in a moment to release it.",
           },
           HttpStatusCodes.CONFLICT
         );
@@ -1684,8 +1689,7 @@ app.openapi(
         return c.json(
           {
             code: "setup_required" as const,
-            message:
-              "Stripe Connect onboarding is required before selling this track.",
+            message: "Set up payouts before you can sell this track.",
           },
           HttpStatusCodes.FORBIDDEN
         );
@@ -2085,7 +2089,7 @@ app.openapi(
       return c.json(
         {
           message:
-            "Object key does not belong to the allowed upload route for this asset.",
+            "We couldn't accept this upload for this track. Please upload the file again.",
         },
         HttpStatusCodes.BAD_REQUEST
       );
@@ -2100,7 +2104,7 @@ app.openapi(
         return c.json(
           {
             message:
-              "Storage object not found in bucket. Upload must complete before registering asset.",
+              "Your upload hasn't finished yet. Wait for it to complete, then try again.",
           },
           HttpStatusCodes.BAD_REQUEST
         );
@@ -2108,7 +2112,7 @@ app.openapi(
       if (body.assetKind === "master" && r2Object.size === 0) {
         return c.json(
           {
-            message: "Uploaded master audio file is empty.",
+            message: "Your audio file is empty. Choose a different file.",
           },
           HttpStatusCodes.BAD_REQUEST
         );
@@ -2131,7 +2135,10 @@ app.openapi(
       );
     if (objectOwner && objectOwner.trackId !== trackId) {
       return c.json(
-        { message: "Storage object is already registered to another track." },
+        {
+          message:
+            "This file is already used on another track. Choose a different file.",
+        },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -2279,7 +2286,10 @@ app.openapi(
     }
     if (!isDatabaseConfigured()) {
       return c.json(
-        { message: "Database is required before finalizing track media." },
+        {
+          message:
+            "SoundKit can't finish your upload right now. Please try again.",
+        },
         HttpStatusCodes.NOT_FOUND
       );
     }
@@ -2308,13 +2318,13 @@ app.openapi(
       coverUpload = assets.find((asset) => asset.assetKind === "cover_art");
     if (masterUploads.length !== 1) {
       return c.json(
-        { message: "Select exactly one master audio file before continuing." },
+        { message: "Choose one audio file to continue." },
         HttpStatusCodes.BAD_REQUEST
       );
     }
     if (settlement.requireCoverArt && !coverUpload) {
       return c.json(
-        { message: "Cover art is required before this track can be released." },
+        { message: "Add cover art before you release this track." },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -2339,7 +2349,10 @@ app.openapi(
         })
       ) {
         return c.json(
-          { message: "An uploaded file is not authorized for this track." },
+          {
+            message:
+              "One of your files can't be used on this track. Upload it again.",
+          },
           HttpStatusCodes.BAD_REQUEST
         );
       }
@@ -2352,7 +2365,7 @@ app.openapi(
         return c.json(
           {
             message:
-              "An uploaded file could not be verified. Retry finalization without uploading it again.",
+              "We couldn't verify one of your uploaded files. Try again without re-uploading it.",
           },
           HttpStatusCodes.BAD_REQUEST
         );
@@ -2362,7 +2375,10 @@ app.openapi(
         storedObject.size !== asset.sizeBytes
       ) {
         return c.json(
-          { message: "An uploaded file did not match its expected size." },
+          {
+            message:
+              "One of your uploaded files didn't finish correctly. Upload it again.",
+          },
           HttpStatusCodes.BAD_REQUEST
         );
       }
@@ -2379,7 +2395,10 @@ app.openapi(
         .limit(1);
       if (objectOwner && objectOwner.trackId !== trackId) {
         return c.json(
-          { message: "An uploaded file is already attached to another track." },
+          {
+            message:
+              "One of your files is already used on another track. Choose a different file.",
+          },
           HttpStatusCodes.BAD_REQUEST
         );
       }
@@ -2588,7 +2607,10 @@ app.openapi(
 
     if (!isDatabaseConfigured()) {
       return c.json(
-        { message: "Database is required before settling track media." },
+        {
+          message:
+            "SoundKit can't finish setting up this track right now. Please try again.",
+        },
         HttpStatusCodes.NOT_FOUND
       );
     }
@@ -2641,7 +2663,7 @@ app.openapi(
         {
           code: "MASTER_UPLOAD_PENDING",
           message:
-            "Master audio must finish uploading before this track can be settled.",
+            "Wait for your audio file to finish uploading before you continue.",
         },
         HttpStatusCodes.BAD_REQUEST
       );
@@ -2651,7 +2673,7 @@ app.openapi(
       return c.json(
         {
           message:
-            "Cover art must finish uploading before this track can go live.",
+            "Wait for your cover art to finish uploading before this track can go live.",
         },
         HttpStatusCodes.BAD_REQUEST
       );
@@ -2992,7 +3014,10 @@ app.openapi(
     }
 
     if (!isDatabaseConfigured()) {
-      return c.json({ message: "Database is not configured." }, 404);
+      return c.json(
+        { message: "SoundKit isn't available right now. Please try again." },
+        404
+      );
     }
 
     const { trackId } = c.req.valid("param"),
@@ -3121,7 +3146,10 @@ app.openapi(
     }
 
     if (!isDatabaseConfigured()) {
-      return c.json({ message: "Database is not configured." }, 404);
+      return c.json(
+        { message: "SoundKit isn't available right now. Please try again." },
+        404
+      );
     }
 
     const { lyricsId, trackId } = c.req.valid("param"),

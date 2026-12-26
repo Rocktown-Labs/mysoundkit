@@ -59,6 +59,7 @@ const formatSplitValue = (splitBps?: number | null) =>
     : String(Math.round(splitBps / 100));
 
 export interface CreditsEditorProps {
+  readonly creatorUserId?: null | string;
   readonly onChange: (credits: CreditEntry[]) => void;
   readonly showSplits?: boolean;
   readonly value: readonly CreditEntry[];
@@ -67,9 +68,12 @@ export interface CreditsEditorProps {
 /**
  * Native credits and splits editor: Performer, Writer, Featured artist, and
  * Producer roles linked to real accounts with external name/email fallback,
- * writer credit toggles, optional split percentages, and removable rows.
+ * writer credit toggles, optional split percentages, and removable rows. The
+ * signed-in creator's Performer row is locked because the server always keeps
+ * it on save.
  */
 export function CreditsEditor({
+  creatorUserId = null,
   onChange,
   showSplits = false,
   value,
@@ -371,7 +375,11 @@ export function CreditsEditor({
             const supportsSplit =
                 showSplits && roleCanAlsoCreditAsWriter(credit.role),
               splitValue =
-                splitDrafts[index] ?? formatSplitValue(credit.splitBps);
+                splitDrafts[index] ?? formatSplitValue(credit.splitBps),
+              isLockedCreator =
+                Boolean(creatorUserId) &&
+                credit.role === "performer" &&
+                credit.userId === creatorUserId;
 
             return (
               <View
@@ -397,12 +405,38 @@ export function CreditsEditor({
                   </Text>
                 </View>
                 <View style={styles.creditMeta}>
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.creditName, { color: theme.text }]}
-                  >
-                    {credit.displayName}
-                  </Text>
+                  <View style={styles.creditNameRow}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.creditName,
+                        styles.creditNameText,
+                        { color: theme.text },
+                      ]}
+                    >
+                      {credit.displayName}
+                    </Text>
+                    {isLockedCreator ? (
+                      <View
+                        style={[
+                          styles.youBadge,
+                          {
+                            backgroundColor: "rgba(184, 163, 255, 0.16)",
+                            borderColor: theme.primary,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.youBadgeText,
+                            { color: theme.primary },
+                          ]}
+                        >
+                          You
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
                   {roleCanAlsoCreditAsWriter(credit.role) ? (
                     <Pressable
                       accessibilityLabel={`Also credit ${credit.displayName} as writer`}
@@ -501,18 +535,20 @@ export function CreditsEditor({
                     </Text>
                   </View>
                 ) : null}
-                <Pressable
-                  accessibilityLabel={`Remove ${credit.displayName}`}
-                  accessibilityRole="button"
-                  hitSlop={8}
-                  onPress={() => removeCredit(index)}
-                  style={({ pressed }) => [
-                    styles.removeButton,
-                    { opacity: pressed ? 0.6 : 1 },
-                  ]}
-                >
-                  <Ionicons color={theme.mutedText} name="close" size={16} />
-                </Pressable>
+                {isLockedCreator ? null : (
+                  <Pressable
+                    accessibilityLabel={`Remove ${credit.displayName}`}
+                    accessibilityRole="button"
+                    hitSlop={8}
+                    onPress={() => removeCredit(index)}
+                    style={({ pressed }) => [
+                      styles.removeButton,
+                      { opacity: pressed ? 0.6 : 1 },
+                    ]}
+                  >
+                    <Ionicons color={theme.mutedText} name="close" size={16} />
+                  </Pressable>
+                )}
               </View>
             );
           })}
@@ -555,6 +591,8 @@ const styles = StyleSheet.create({
   creditList: { gap: 8 },
   creditMeta: { flex: 1, gap: 1 },
   creditName: { fontSize: 13.5, fontWeight: "700" },
+  creditNameRow: { alignItems: "center", flexDirection: "row", gap: 6 },
+  creditNameText: { flexShrink: 1 },
   creditRoleBadge: {
     borderRadius: 999,
     paddingHorizontal: 8,
@@ -668,4 +706,16 @@ const styles = StyleSheet.create({
     gap: 9,
   },
   writerToggleText: { fontSize: 12.5, fontWeight: "600" },
+  youBadge: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+  },
+  youBadgeText: {
+    fontSize: 9.5,
+    fontWeight: "800",
+    letterSpacing: 0.3,
+    textTransform: "uppercase",
+  },
 });

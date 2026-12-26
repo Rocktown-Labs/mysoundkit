@@ -129,7 +129,7 @@ export const recordUploadIntent = async ({
     }
 
     throw new UploadIntentConflictError(
-      "That storage object is already reserved by another upload."
+      "That file is already part of another upload."
     );
   } catch (error) {
     if (handleUnavailableTable(error, "record")) {
@@ -167,7 +167,7 @@ export const claimUploadIntent = async ({
     }
     if (intent.userId !== userId) {
       throw new UploadIntentConflictError(
-        "That uploaded object belongs to a different user."
+        "That file was uploaded by a different account."
       );
     }
     if (
@@ -203,7 +203,7 @@ export const claimUploadIntent = async ({
 
     if (!claimed) {
       throw new UploadIntentConflictError(
-        "That uploaded object is already being registered elsewhere."
+        "That file is already being added somewhere else."
       );
     }
     return true;
