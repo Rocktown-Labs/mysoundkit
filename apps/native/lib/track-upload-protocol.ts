@@ -227,8 +227,8 @@ export const DEFAULT_TRACK_GENRE: TrackGenre = "Hip-Hop/Rap";
 /**
  * Picks the genre option that matches a preferred genre (exact, ignoring case,
  * then a slash-delimited prefix such as "Hip-Hop/Rap" -> "Hip-Hop") so the
- * selected chip, the collapsed summary, and the saved payload always agree.
- * Falls back to the first available option when nothing matches.
+ * selected dropdown value, the collapsed summary, and the saved payload always
+ * agree. Falls back to the first available option when nothing matches.
  */
 export const resolveGenreOption = (
   preferred: null | string | undefined,
@@ -260,6 +260,21 @@ export const resolveGenreOption = (
 
   return match ?? options[0];
 };
+
+/**
+ * Resolves the genre a creation form should show: an explicit dropdown pick
+ * wins over the artist's own genre, which wins over the built-in fallback.
+ * Always returns an entry from the loaded genre list when one is available.
+ */
+export const resolveCreationGenre = (
+  selected: null | string | undefined,
+  artistGenre: null | string | undefined,
+  options: readonly string[]
+): string =>
+  resolveGenreOption(
+    selected?.trim() || artistGenre?.trim() || DEFAULT_TRACK_GENRE,
+    options
+  );
 
 export type OptionalAudioComponentKind =
   | "instrumental"

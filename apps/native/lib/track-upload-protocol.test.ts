@@ -9,6 +9,7 @@ import {
   getUploadPartRange,
   normalizeEtag,
   parseSignedUploadResponse,
+  resolveCreationGenre,
   resolveGenreOption,
   resolveTrackReleasePlan,
 } from "./track-upload-protocol";
@@ -358,5 +359,34 @@ describe("native genre reconciliation", () => {
 
   it("uses the built-in genre list when the server list is empty", () => {
     expect(resolveGenreOption("Hip-Hop/Rap", [])).toBe("Hip-Hop/Rap");
+  });
+});
+
+describe("creation genre default from the artist profile", () => {
+  const serverOptions = ["Electronic", "Hip-Hop", "Pop", "Rock"];
+
+  it("preselects the artist's own genre when the form has no explicit pick", () => {
+    expect(resolveCreationGenre(null, "Hip-Hop", serverOptions)).toBe(
+      "Hip-Hop"
+    );
+    expect(resolveCreationGenre("  ", "Rock", serverOptions)).toBe("Rock");
+  });
+
+  it("lets an explicit dropdown pick override the artist's genre", () => {
+    expect(resolveCreationGenre("Pop", "Hip-Hop", serverOptions)).toBe("Pop");
+    expect(resolveCreationGenre("Electronic", "Hip-Hop", serverOptions)).toBe(
+      "Electronic"
+    );
+  });
+
+  it("falls back to the built-in default when the artist has no genre", () => {
+    expect(resolveCreationGenre(null, null, serverOptions)).toBe("Hip-Hop");
+    expect(resolveCreationGenre(null, "", [])).toBe("Hip-Hop/Rap");
+  });
+
+  it("ignores an artist genre that is not in the loaded list", () => {
+    expect(resolveCreationGenre(null, "Polka", serverOptions)).toBe(
+      "Electronic"
+    );
   });
 });

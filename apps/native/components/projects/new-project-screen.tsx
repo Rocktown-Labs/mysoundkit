@@ -24,6 +24,7 @@ import {
 import { Container } from "@/components/container";
 import { CreditsEditor } from "@/components/creation/credits-editor";
 import type { CreditEntry } from "@/components/creation/credits-editor";
+import { SelectField } from "@/components/creation/select-field";
 import { StepAccordion } from "@/components/creation/step-accordion";
 import type { StepAccordionItem } from "@/components/creation/step-accordion";
 import { ProjectUploadOverlay } from "@/components/projects/project-upload-overlay";
@@ -57,6 +58,7 @@ import type {
 import {
   NativeApiError,
   fetchProjectDetail,
+  useArtistDefaultGenreQuery,
   useCreateProjectMutation,
   useDashboardTracksQuery,
   useFinalizeTrackUploadMutation,
@@ -66,10 +68,10 @@ import {
 } from "@/lib/soundkit-api";
 import { resolveFileSize, uploadTrackFile } from "@/lib/track-upload";
 import {
-  DEFAULT_TRACK_GENRE,
   TRACK_GENRES,
   buildFinalizeUploadBody,
   formatFileSize,
+  resolveCreationGenre,
   resolveGenreOption,
 } from "@/lib/track-upload-protocol";
 import type { TrackListeningAccess } from "@/lib/track-upload-protocol";
@@ -172,6 +174,7 @@ export function NewProjectScreen() {
     { data: session, isPending: sessionPending } = authClient.useSession(),
     signedIn = Boolean(session?.user),
     genresQuery = useGenresQuery(),
+    artistGenreQuery = useArtistDefaultGenreQuery(signedIn),
     entitlementsQuery = useMeEntitlementsQuery(signedIn),
     isPremium = entitlementsQuery.data?.isPremium === true,
     tracksQuery = useDashboardTracksQuery(signedIn),
@@ -195,7 +198,7 @@ export function NewProjectScreen() {
     [name, setName] = useState(""),
     [projectType, setProjectType] =
       useState<ProjectTypeValue>(DEFAULT_PROJECT_TYPE),
-    [genre, setGenre] = useState<string>(DEFAULT_TRACK_GENRE),
+    [genre, setGenre] = useState<null | string>(null),
     [description, setDescription] = useState(""),
     [newTracks, setNewTracks] = useState<NewProjectTrack[]>([]),
     [selectedTrackIds, setSelectedTrackIds] = useState<string[]>([]),
@@ -236,7 +239,11 @@ export function NewProjectScreen() {
 
       return unique.length > 0 ? unique : [...TRACK_GENRES];
     }, [genresQuery.data]),
-    resolvedGenre = resolveGenreOption(genre, genreOptions),
+    resolvedGenre = resolveCreationGenre(
+      genre,
+      artistGenreQuery.data?.genre,
+      genreOptions
+    ),
     isListed = visibility === "listed",
     isScheduledRelease = isListed && releaseMode === "scheduled",
     releaseState: ProjectReleaseState = resolveProjectReleaseState({
@@ -289,7 +296,7 @@ export function NewProjectScreen() {
     setCover(null);
     setName("");
     setProjectType(DEFAULT_PROJECT_TYPE);
-    setGenre(DEFAULT_TRACK_GENRE);
+    setGenre(null);
     setDescription("");
     setNewTracks([]);
     setSelectedTrackIds([]);
@@ -453,7 +460,7 @@ export function NewProjectScreen() {
       failWith("identity", "Add a project name to continue.");
       return false;
     }
-    if (!genre.trim()) {
+    if (!resolvedGenre.trim()) {
       failWith("identity", "Choose a primary genre to continue.");
       return false;
     }
@@ -1156,44 +1163,17 @@ export function NewProjectScreen() {
             <Text style={[styles.fieldLabel, { color: theme.mutedText }]}>
               Primary Genre <Text style={{ color: theme.destructive }}>*</Text>
             </Text>
-            <View style={styles.chipWrap}>
-              {genreOptions.map((item) => {
-                const selected = item === resolvedGenre;
-
-                return (
-                  <Pressable
-                    accessibilityRole="button"
-                    key={item}
-                    onPress={() => {
-                      setGenre(item);
-                      clearError();
-                      void Haptics.selectionAsync();
-                    }}
-                    style={({ pressed }) => [
-                      styles.chip,
-                      {
-                        backgroundColor: selected
-                          ? "rgba(184, 163, 255, 0.16)"
-                          : theme.secondary,
-                        borderColor: selected ? theme.primary : theme.border,
-                        opacity: pressed ? 0.8 : 1,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        {
-                          color: selected ? theme.primary : theme.mutedText,
-                        },
-                      ]}
-                    >
-                      {item}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <SelectField
+              accessibilityLabel="Primary Genre"
+              disabled={busy}
+              onChange={(item) => {
+                setGenre(item);
+                clearError();
+              }}
+              options={genreOptions}
+              sheetTitle="Choose genre"
+              value={resolvedGenre}
+            />
           </View>
 
           <View style={styles.fieldBlock}>
@@ -1319,26 +1299,16 @@ export function NewProjectScreen() {
                       ]}
                       value={track.title}
                     />
-                    <TextInput
+                    <SelectField
                       accessibilityLabel="Track genre"
-                      autoCapitalize="words"
-                      autoCorrect={false}
-                      maxLength={40}
-                      onChangeText={(value) =>
+                      compact
+                      disabled={busy}
+                      onChange={(value) =>
                         updateNewTrack(track.id, { genre: value })
                       }
-                      placeholder="Genre"
-                      placeholderTextColor={theme.mutedText}
-                      selectionColor={theme.primary}
-                      style={[
-                        styles.trackInput,
-                        {
-                          backgroundColor: theme.card,
-                          borderColor: theme.border,
-                          color: theme.text,
-                        },
-                      ]}
-                      value={track.genre}
+                      options={genreOptions}
+                      sheetTitle="Choose genre"
+                      value={resolveGenreOption(track.genre, genreOptions)}
                     />
                   </View>
                 ))}
@@ -2104,13 +2074,6 @@ const styles = StyleSheet.create({
     marginTop: 1,
     width: 24,
   },
-  chip: {
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-  },
-  chipText: { fontSize: 12.5, fontWeight: "700" },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   content: {
     gap: 16,

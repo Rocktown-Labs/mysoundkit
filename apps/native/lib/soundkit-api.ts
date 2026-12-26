@@ -718,6 +718,17 @@ export const useMeQuery = (enabled: boolean) =>
     staleTime: 60 * 1000,
   });
 
+/**
+ * Loads the signed-in artist's profile so creation forms can preselect the
+ * artist's own primary genre in the genre dropdown.
+ */
+export const useArtistDefaultGenreQuery = (enabled: boolean) => {
+  const meQuery = useMeQuery(enabled),
+    username = meQuery.data?.user.username?.trim() ?? "";
+
+  return useArtistQuery(username);
+};
+
 export const useMeEntitlementsQuery = (enabled: boolean) =>
   useQuery({
     enabled,
