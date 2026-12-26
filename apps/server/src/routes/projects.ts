@@ -655,7 +655,7 @@ app.openapi(
           ownerUserId: user.id,
           productionStatus: "demo",
           releaseStrategy: "private",
-          samplesCleared: newTrack.samplesCleared,
+          samplesCleared: newTrack.samplesCleared ?? false,
           slug: uniqueSlug(newTrack.title),
           streamingLinks: newTrack.streamingLinks,
           title: newTrack.title,

@@ -2107,7 +2107,7 @@ export const createTrackBodySchema = z.object({
   purchaseMode: purchaseModeSchema.default("digital_download"),
   releaseAt: z.string().optional(),
   releaseStrategy: z.enum(["private", "publish_when_ready", "scheduled"]),
-  samplesCleared: z.boolean().default(false),
+  samplesCleared: z.boolean().optional(),
   sourceObjectKey: z.string().optional(),
   streamingLinks: z
     .object({
@@ -2421,7 +2421,7 @@ export const createProjectBodySchema = z.object({
         genre: z.string().min(1),
         isrc: z.string().optional(),
         mimeType: z.string().optional(),
-        samplesCleared: z.boolean().default(false),
+        samplesCleared: z.boolean().optional(),
         sizeBytes: z.number().int().nonnegative().optional(),
         streamingLinks: z
           .object({

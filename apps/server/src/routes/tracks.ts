@@ -1415,7 +1415,7 @@ app.openapi(
               purchaseMode: body.purchaseMode,
               releaseAt: body.releaseAt ? new Date(body.releaseAt) : null,
               releaseStrategy: body.releaseStrategy,
-              samplesCleared: body.samplesCleared,
+              samplesCleared: body.samplesCleared ?? false,
               slug: uniqueSlug(body.title),
               title: body.title,
               updatedAt: now,
