@@ -87,7 +87,8 @@ async function verifyPreviewEnvironment({ stage, env, readIdentity }) {
     env.SOUNDKIT_DATABASE_TARGET !== STAGING_TARGET ||
     env.SOUNDKIT_MEDIA_BUCKET_NAME !== "soundkit-media-staging" ||
     env.SOUNDKIT_EXTERNAL_EFFECTS_MODE !== "disabled" ||
-    !env.DATABASE_URL
+    !env.DATABASE_URL ||
+    !env.MIGRATION_DATABASE_URL
   ) {
     throw new Error("Preview isolation settings are invalid.");
   }
@@ -217,7 +218,7 @@ export async function migratePreviewSchema({
 }) {
   await verifyPreviewEnvironment({ env, readIdentity, stage });
   const plan = migrationStatements(await readMigration()),
-    client = createClient(env.DATABASE_URL);
+    client = createClient(env.MIGRATION_DATABASE_URL);
   try {
     await client.connect();
     await verifyClientTarget(client);

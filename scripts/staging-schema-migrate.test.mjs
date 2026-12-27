@@ -16,6 +16,7 @@ const target = "rocktownlabs/soundkit/staging",
   ].join("--> statement-breakpoint"),
   env = {
     DATABASE_URL: "staging-fixture",
+    MIGRATION_DATABASE_URL: "staging-migration-fixture",
     SOUNDKIT_DATABASE_TARGET: target,
     SOUNDKIT_EXTERNAL_EFFECTS_MODE: "disabled",
     SOUNDKIT_ISOLATION_MODE: "enforce",
@@ -93,6 +94,23 @@ test("refuses production stages before opening a database connection", async () 
       readIdentity: () => Promise.resolve(target),
       readMigration: () => Promise.resolve(migration),
       stage: "prod",
+    })
+  );
+  assert.equal(connected, false);
+});
+
+test("refuses preview migration without a dedicated schema credential", async () => {
+  let connected = false;
+  await assert.rejects(
+    migratePreviewSchema({
+      createClient: () => {
+        connected = true;
+        return fakeClient().client;
+      },
+      env: { ...env, MIGRATION_DATABASE_URL: "" },
+      readIdentity: () => Promise.resolve(target),
+      readMigration: () => Promise.resolve(migration),
+      stage: "pr-565",
     })
   );
   assert.equal(connected, false);
