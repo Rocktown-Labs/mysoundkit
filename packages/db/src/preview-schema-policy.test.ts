@@ -133,19 +133,36 @@ describe("deployment safety policy", () => {
     );
   });
 
-  it("checks the reviewed schema read-only before production deployment", async () => {
+  it("applies only the pinned reviewed schema migration before production deployment", async () => {
     const workflow = await readFile(deployWorkflowPath, "utf-8"),
       productionJob = workflowJob(workflow, "deploy", "preview"),
-      schemaStep = productionJob.indexOf(
-        "Check reviewed public schema baseline (read-only)"
+      precheckStep = productionJob.indexOf(
+        "Check production schema before reviewed migration"
+      ),
+      migrationStep = productionJob.indexOf(
+        "Apply pinned production schema migration 0066"
+      ),
+      postcheckStep = productionJob.indexOf(
+        "Check reviewed public schema after migration"
       ),
       deployStep = productionJob.indexOf("Deploy through Alchemy");
 
-    expect(schemaStep).toBeGreaterThan(-1);
-    expect(deployStep).toBeGreaterThan(schemaStep);
+    expect(precheckStep).toBeGreaterThan(-1);
+    expect(migrationStep).toBeGreaterThan(precheckStep);
+    expect(postcheckStep).toBeGreaterThan(migrationStep);
+    expect(deployStep).toBeGreaterThan(postcheckStep);
     expect(productionJob).not.toContain("drizzle-kit push");
     expect(productionJob).not.toContain("create extension");
     expect(productionJob).toContain("node scripts/public-schema-contract.mjs");
+    expect(productionJob).toContain(
+      "node scripts/production-schema-migrate.mjs --migration 0066 --sha256 efb5258077be542c427bfffa7cacf29458a09a86e48498b483fa5b8d845694a2"
+    );
+    expect(productionJob).toContain(
+      "SOUNDKIT_DATABASE_TARGET: rocktownlabs/soundkit/main"
+    );
+    expect(productionJob).toContain(
+      "node scripts/public-schema-contract.mjs --require-approved-additions"
+    );
     expect(
       productionJob.indexOf("Read-only post-deploy production checks")
     ).toBeGreaterThan(deployStep);

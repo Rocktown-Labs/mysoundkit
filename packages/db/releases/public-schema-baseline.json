@@ -6,6 +6,15 @@
   "tableCount": 141,
   "columnCount": 1544,
   "columnsSha256": "7edd9cd719548f40254ec2912f89871b44d544a03aaf564bfc51eee180196e7f",
+  "approvedAdditiveColumns": [
+    {
+      "table": "tracks",
+      "column": "samples_cleared",
+      "type": "boolean",
+      "required": true,
+      "default": "false"
+    }
+  ],
   "files": [
     {
       "path": "packages/db/drizzle.config.ts",
