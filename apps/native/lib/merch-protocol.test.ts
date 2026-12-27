@@ -5,21 +5,42 @@ import {
   artworkDpiAtPosition,
   buildMerchDesignPayload,
   buildMerchDesignUpdatePayload,
+  buildMerchProductRows,
+  clampMerchPosition,
+  dragMerchPosition,
+  estimatedMerchProceedsCents,
   filterMerchCatalog,
+  filterMerchProductRows,
   fitMerchArtwork,
   formatMerchPrice,
+  formatMerchPriceRange,
+  isMerchDesignLocked,
   isPublishedMerchDesign,
   merchBaseCostCents,
   merchCategory,
+  merchColorGroups,
+  merchDesignMockupsReady,
+  merchDesignPublishAction,
+  merchDesignReviewStatusLabel,
   merchDesignStatusLabel,
   merchEditorConfig,
+  merchMediaFormatLabel,
   merchPlacementLabels,
   merchPrintAreaLabel,
+  merchPrintAreaSummary,
   merchProductLabel,
+  merchSwatchColor,
   merchVariantColors,
   merchVariantSizes,
+  nudgeMerchPosition,
+  paginateMerchProductRows,
+  parseMerchEditorConfig,
   parsePriceToCents,
+  resizeMerchPosition,
+  setMerchColorIncluded,
   supportedPrintAreas,
+  toggleMerchVariantSelection,
+  updateMerchPositionField,
   validateMerchDesign,
   variantsForProduct,
 } from "./merch-protocol";
@@ -93,8 +114,16 @@ describe("native merch protocol", () => {
         retailMinCents: 1,
       })
     ).toBe("Tee (Heavy)");
-    expect(merchPrintAreaLabel(area)).toBe("Front - 12 x 12 px");
+    expect(merchPrintAreaLabel(area)).toBe("Front - 12 x 12 in");
+    expect(merchPrintAreaSummary(area)).toBe(
+      "front · 12 x 12 in · 150 DPI minimum"
+    );
     expect(formatMerchPrice(3200)).toBe("$32.00");
+    expect(formatMerchPrice(-400)).toBe("-$4.00");
+    expect(formatMerchPriceRange(900, 1400)).toBe("$9.00 to $14.00");
+    expect(formatMerchPriceRange(1400, 1400)).toBe("$14.00");
+    expect(merchSwatchColor("#111111")).toBe("#111111");
+    expect(merchSwatchColor("not-a-color")).toBeNull();
     expect(parsePriceToCents("$32.50")).toBe(3250);
     expect(parsePriceToCents("abc")).toBeNull();
     expect(merchDesignStatusLabel("ready")).toBe("Ready");
@@ -290,5 +319,300 @@ describe("native merch protocol", () => {
     const updatePayload = buildMerchDesignUpdatePayload(baseForm);
     expect(updatePayload).not.toHaveProperty("printfulCatalogProductId");
     expect(updatePayload).toMatchObject({ retailPriceCents: 3200 });
+  });
+
+  it("clamps dragged, resized, and nudged artwork inside the print area", () => {
+    const fitted = fitMerchArtwork(area, { height: 3000, width: 6000 });
+    expect(
+      clampMerchPosition({ height: 40, left: -5, top: 20, width: 40 }, area)
+    ).toEqual({ height: 12, left: 0, top: 0, width: 12 });
+
+    const resized = resizeMerchPosition(
+      fitted,
+      area,
+      { height: 3000, width: 6000 },
+      20
+    );
+    expect(resized.width).toBe(12);
+    expect(resized.height).toBeCloseTo(6, 5);
+    expect(resized.left).toBe(0);
+
+    const dragged = dragMerchPosition(
+      fitted,
+      area,
+      { x: 100, y: -100 },
+      { height: 200, width: 200 }
+    );
+    expect(dragged.left).toBeCloseTo(2.4, 5);
+    expect(dragged.top).toBe(0);
+
+    const fieldUpdated = updateMerchPositionField(
+      fitted,
+      area,
+      { height: 3000, width: 6000 },
+      "width",
+      4
+    );
+    expect(fieldUpdated.width).toBe(4);
+    expect(fieldUpdated.height).toBeCloseTo(2, 5);
+    expect(
+      updateMerchPositionField(
+        fitted,
+        area,
+        { height: 3000, width: 6000 },
+        "left",
+        99
+      ).left
+    ).toBeCloseTo(2.4, 5);
+
+    const nudged = nudgeMerchPosition(fitted, area, "right", 0.5);
+    expect(nudged.left).toBeCloseTo(1.7, 5);
+    expect(nudged.top).toBeCloseTo(3.6, 5);
+  });
+
+  it("uses the custom position in the editor config and payload", () => {
+    const position = {
+      height: 6,
+      left: 2,
+      top: 3,
+      width: 6,
+    };
+    const config = merchEditorConfig({ ...baseForm, position });
+    expect(config?.position).toEqual(position);
+    expect(
+      buildMerchDesignPayload({ ...baseForm, position }).editorConfig.position
+    ).toEqual(position);
+    expect(parseMerchEditorConfig(config)).toEqual(config);
+    expect(parseMerchEditorConfig({ version: 1 })).toBeNull();
+    expect(parseMerchEditorConfig(null)).toBeNull();
+  });
+
+  it("tracks color group inclusion with partial states and the 250 cap", () => {
+    const available = [
+      {
+        catalogProductId: "tee",
+        color: "Black",
+        colorCode: "111111",
+        id: "v1",
+        inStock: true,
+        name: "Tee Black M",
+      },
+      {
+        catalogProductId: "tee",
+        color: "Black",
+        colorCode: "111111",
+        id: "v2",
+        inStock: true,
+        name: "Tee Black L",
+      },
+      {
+        catalogProductId: "tee",
+        color: null,
+        id: "v3",
+        inStock: true,
+        name: "Tee Default",
+      },
+    ];
+    const groups = merchColorGroups(available, ["v1"]);
+    expect(
+      groups.map((group) => [group.color, group.state, group.selectedCount])
+    ).toEqual([
+      ["Black", "partial", 1],
+      ["Default", "none", 0],
+    ]);
+    expect(merchColorGroups(available, ["v1", "v2"])[0]?.state).toBe("all");
+
+    const included = setMerchColorIncluded(
+      available,
+      ["v1"],
+      "v1",
+      "Black",
+      true
+    );
+    expect(included.variantIds).toEqual(["v1", "v2"]);
+    expect(included.previewVariant).toBe("v1");
+
+    const excluded = setMerchColorIncluded(
+      available,
+      ["v1", "v2", "v3"],
+      "v1",
+      "Black",
+      false
+    );
+    expect(excluded.variantIds).toEqual(["v3"]);
+    expect(excluded.previewVariant).toBe("v3");
+
+    const many = Array.from({ length: 250 }, (_, index) => ({
+      catalogProductId: "tee",
+      color: "Black",
+      id: `v${index}`,
+      inStock: true,
+      name: `Variant ${index}`,
+    }));
+    const capped = setMerchColorIncluded(
+      many,
+      many.map((variant) => variant.id),
+      "v0",
+      "Black",
+      true
+    );
+    expect(capped.variantIds).toHaveLength(250);
+    expect(
+      toggleMerchVariantSelection(
+        many.map((variant) => variant.id),
+        "extra",
+        true
+      ).error
+    ).toContain("250");
+    expect(toggleMerchVariantSelection(["v1"], "v2", true).variantIds).toEqual([
+      "v1",
+      "v2",
+    ]);
+    expect(
+      toggleMerchVariantSelection(["v1", "v2"], "v1", false).variantIds
+    ).toEqual(["v2"]);
+  });
+
+  it("builds, filters, and paginates combined merch and physical product rows", () => {
+    const designs = Array.from({ length: 7 }, (_, index) => ({
+      id: `d${index}`,
+      mockupCount: 2,
+      publishedAt: index === 0 ? "2026-01-01" : null,
+      readyMockupCount: index === 0 ? 2 : 1,
+      retailPriceCents: 3200,
+      status: index === 0 ? "published" : "draft",
+      title: `Design ${index}`,
+    }));
+    const releases = Array.from({ length: 5 }, (_, index) => ({
+      id: `r${index}`,
+      kunakiProductId: index === 0 ? null : "k1",
+      mediaFormat: index === 0 ? "vinyl_12" : "cd",
+      retailPriceCents: 1800,
+      status: "draft",
+      title: `Release ${index}`,
+    }));
+    const rows = buildMerchProductRows(designs, releases);
+    expect(rows).toHaveLength(12);
+    expect(rows[0]).toMatchObject({ id: "merch-d0", type: "merch" });
+    expect(rows[7]).toMatchObject({ id: "physical-r0", type: "physical" });
+
+    expect(
+      filterMerchProductRows(rows, {
+        search: "release 1",
+        status: "all",
+        type: "all",
+      }).map((row) => row.id)
+    ).toEqual(["physical-r1"]);
+    expect(
+      filterMerchProductRows(rows, {
+        search: "",
+        status: "published",
+        type: "merch",
+      }).map((row) => row.id)
+    ).toEqual(["merch-d0"]);
+    expect(
+      filterMerchProductRows(rows, {
+        search: "",
+        status: "all",
+        type: "physical",
+      })
+    ).toHaveLength(5);
+
+    const pageOne = paginateMerchProductRows(rows, 1);
+    expect(pageOne.visible).toHaveLength(10);
+    expect(pageOne).toMatchObject({ end: 10, page: 1, pages: 2, start: 1 });
+    const pageTwo = paginateMerchProductRows(rows, 2);
+    expect(pageTwo.visible).toHaveLength(2);
+    expect(pageTwo).toMatchObject({ end: 12, page: 2, pages: 2, start: 11 });
+    expect(paginateMerchProductRows(rows, 9).page).toBe(2);
+    expect(paginateMerchProductRows([], 1)).toMatchObject({
+      pages: 1,
+      start: 0,
+      visible: [],
+    });
+  });
+
+  it("derives publish actions, lock state, mockup readiness, and proceeds", () => {
+    expect(
+      merchDesignPublishAction({ readyMockupCount: 0, status: "draft" })
+    ).toEqual({ canArchive: true, canTogglePublish: false, label: "Publish" });
+    expect(
+      merchDesignPublishAction({ readyMockupCount: 1, status: "ready" })
+    ).toEqual({ canArchive: true, canTogglePublish: true, label: "Publish" });
+    expect(
+      merchDesignPublishAction({ readyMockupCount: 1, status: "published" })
+    ).toEqual({ canArchive: true, canTogglePublish: true, label: "Unpublish" });
+    expect(
+      merchDesignPublishAction({ readyMockupCount: 1, status: "archived" })
+    ).toEqual({ canArchive: false, canTogglePublish: false, label: "Publish" });
+
+    expect(isMerchDesignLocked({ status: "draft" })).toBe(false);
+    expect(
+      isMerchDesignLocked({ publishedAt: "2026-01-01", status: "draft" })
+    ).toBe(true);
+    expect(isMerchDesignLocked({ status: "archived" })).toBe(true);
+    expect(merchDesignReviewStatusLabel("draft")).toBe("Private draft");
+    expect(merchDesignReviewStatusLabel("ready")).toBe("Private draft");
+    expect(merchDesignReviewStatusLabel("published")).toBe("Published");
+    expect(merchDesignReviewStatusLabel("archived")).toBe("Archived");
+
+    const config = merchEditorConfig(baseForm);
+    expect(
+      merchDesignMockupsReady(config, [
+        {
+          catalogVariantId: "var_1",
+          mockupUrl: "https://example.com/1.png",
+          status: "completed",
+        },
+      ])
+    ).toBe(false);
+    expect(
+      merchDesignMockupsReady(config, [
+        {
+          catalogVariantId: "var_1",
+          mockupUrl: "https://example.com/1.png",
+          status: "completed",
+        },
+        {
+          catalogVariantId: "var_2",
+          mockupUrl: "https://example.com/2.png",
+          status: "completed",
+        },
+      ])
+    ).toBe(true);
+    expect(
+      merchDesignMockupsReady(null, [
+        {
+          catalogVariantId: "v1",
+          mockupUrl: "https://example.com/1.png",
+          status: "completed",
+        },
+      ])
+    ).toBe(true);
+
+    expect(
+      estimatedMerchProceedsCents({
+        costs: [1200, 1600],
+        platformFeeBps: 500,
+        priceCents: 3200,
+      })
+    ).toEqual({ high: 1840, low: 1440, platformFeePercent: 5 });
+    expect(
+      estimatedMerchProceedsCents({
+        costs: [],
+        platformFeeBps: 500,
+        priceCents: 3200,
+      })
+    ).toBeNull();
+    expect(merchMediaFormatLabel("cd")).toBe("Audio CD");
+    expect(merchMediaFormatLabel("vinyl_12")).toBe('12" Vinyl');
+    expect(merchMediaFormatLabel("cassette")).toBe("cassette");
+  });
+
+  it("rejects more than 250 selected variants", () => {
+    const variantIds = Array.from({ length: 251 }, (_, index) => `v${index}`);
+    expect(validateMerchDesign({ ...baseForm, variantIds })?.message).toContain(
+      "250"
+    );
   });
 });

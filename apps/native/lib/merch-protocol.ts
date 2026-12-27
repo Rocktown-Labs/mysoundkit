@@ -1,8 +1,9 @@
-/* oxlint-disable one-var, sort-vars, complexity */
-/* eslint-disable one-var, sort-vars, complexity */
+/* oxlint-disable one-var, sort-vars, complexity, no-nested-ternary */
+/* eslint-disable one-var, sort-vars, complexity, no-nested-ternary */
 /**
- * Validation and payload helpers for the native merch designer flow. Mirrors
- * the server editor rules so drafts save with a valid print position and DPI.
+ * Validation, geometry, and list helpers for the native merch studio. Mirrors
+ * the web studio and server editor rules so drafts save with a valid print
+ * position, DPI, and selected variants.
  */
 
 export interface MerchArtworkSize {
@@ -36,6 +37,8 @@ export interface MerchEditorConfig {
 export interface MerchProductLike {
   readonly brand?: null | string;
   readonly id: string;
+  readonly image?: null | string;
+  readonly isDiscontinued?: boolean;
   readonly name: string;
   readonly placements?: readonly Record<string, unknown>[];
   readonly printAreas: readonly MerchPrintArea[];
@@ -50,6 +53,7 @@ export interface MerchVariantLike {
   readonly color?: null | string;
   readonly colorCode?: null | string;
   readonly id: string;
+  readonly image?: null | string;
   readonly inStock: boolean;
   readonly name: string;
   readonly size?: null | string;
@@ -64,6 +68,8 @@ export interface MerchDesignFormInput {
   } | null;
   readonly description: string;
   readonly placement: string;
+  /** Custom artwork position in inches. Defaults to fitted 80% artwork. */
+  readonly position?: MerchPosition | null;
   readonly priceDollars: string;
   readonly printArea: MerchPrintArea | null;
   readonly productId: string;
@@ -85,6 +91,14 @@ export const MIN_MERCH_PRICE_CENTS = 1200;
 export const MAX_MERCH_ARTWORK_SIDE = 30_000;
 export const MAX_MERCH_ARTWORK_BYTES = 20 * 1024 * 1024;
 export const MERCH_ARTWORK_MIME_TYPES = ["image/jpeg", "image/png"] as const;
+export const MERCH_MAX_VARIANTS = 250;
+export const MERCH_PRODUCTS_PAGE_SIZE = 10;
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.max(min, Math.min(max, value));
+
+const formatInches = (value: number): string =>
+  Number(value.toFixed(2)).toString();
 
 export const fitMerchArtwork = (
   area: MerchPrintArea,
@@ -103,6 +117,106 @@ export const fitMerchArtwork = (
     top: (area.height - height) / 2,
     width,
   };
+};
+
+export const clampMerchPosition = (
+  position: MerchPosition,
+  area: MerchPrintArea
+): MerchPosition => {
+  const width = clamp(position.width, 0.01, area.width),
+    height = clamp(position.height, 0.01, area.height),
+    left = clamp(position.left, 0, area.width - width),
+    top = clamp(position.top, 0, area.height - height);
+
+  return { height, left, top, width };
+};
+
+/**
+ * Locks the artwork aspect ratio from the requested width, keeps it inside the
+ * print area, and clamps the offset so it stays visible.
+ */
+export const resizeMerchPosition = (
+  position: MerchPosition,
+  area: MerchPrintArea,
+  artwork: MerchArtworkSize,
+  width: number
+): MerchPosition => {
+  const aspect = artwork.width / artwork.height,
+    nextWidth = Number.isFinite(width)
+      ? clamp(width, 0.01, Math.min(area.width, area.height * aspect))
+      : position.width,
+    nextHeight = nextWidth / aspect;
+
+  return clampMerchPosition(
+    { ...position, height: nextHeight, width: nextWidth },
+    area
+  );
+};
+
+export const normalizeMerchPosition = (
+  position: MerchPosition,
+  area: MerchPrintArea,
+  artwork: MerchArtworkSize
+): MerchPosition =>
+  resizeMerchPosition(position, area, artwork, position.width);
+
+export const updateMerchPositionField = (
+  position: MerchPosition,
+  area: MerchPrintArea,
+  artwork: MerchArtworkSize,
+  field: "left" | "top" | "width",
+  value: number
+): MerchPosition => {
+  if (!Number.isFinite(value)) {
+    return position;
+  }
+  if (field === "width") {
+    return resizeMerchPosition(position, area, artwork, value);
+  }
+  return clampMerchPosition({ ...position, [field]: value }, area);
+};
+
+export const nudgeMerchPosition = (
+  position: MerchPosition,
+  area: MerchPrintArea,
+  direction: "down" | "left" | "right" | "up",
+  step = 0.05
+): MerchPosition => {
+  const delta = {
+    down: { left: 0, top: step },
+    left: { left: -step, top: 0 },
+    right: { left: step, top: 0 },
+    up: { left: 0, top: -step },
+  }[direction];
+
+  return clampMerchPosition(
+    {
+      ...position,
+      left: position.left + delta.left,
+      top: position.top + delta.top,
+    },
+    area
+  );
+};
+
+/** Converts a drag in canvas pixels to print-area inches and clamps it. */
+export const dragMerchPosition = (
+  origin: MerchPosition,
+  area: MerchPrintArea,
+  delta: { readonly x: number; readonly y: number },
+  canvas: { readonly height: number; readonly width: number }
+): MerchPosition => {
+  if (canvas.width <= 0 || canvas.height <= 0) {
+    return origin;
+  }
+  return clampMerchPosition(
+    {
+      ...origin,
+      left: origin.left + (delta.x / canvas.width) * area.width,
+      top: origin.top + (delta.y / canvas.height) * area.height,
+    },
+    area
+  );
 };
 
 export const artworkDpiAtPosition = (
@@ -131,6 +245,13 @@ export const MERCH_PRODUCT_CATEGORIES = [
 ] as const;
 
 export type MerchProductCategory = (typeof MERCH_PRODUCT_CATEGORIES)[number];
+
+export const MERCH_CATALOG_CATEGORIES = [
+  "All products",
+  ...MERCH_PRODUCT_CATEGORIES,
+] as const;
+
+export type MerchCatalogCategory = (typeof MERCH_CATALOG_CATEGORIES)[number];
 
 const CATEGORY_BY_PRODUCT_TYPE: Record<string, MerchProductCategory> = {};
 for (const type of [
@@ -238,6 +359,140 @@ export const filterMerchCatalog = <
   });
 };
 
+export const merchSwatchColor = (
+  colorCode: null | string | undefined
+): null | string => {
+  const value = colorCode?.trim().replace(/^#/u, "") ?? "";
+  return /^[\da-f]{6}$/iu.test(value) ? `#${value}` : null;
+};
+
+export const merchColorKey = (variant: {
+  readonly color?: null | string;
+}): string => variant.color?.trim() || "Default";
+
+export type MerchColorGroupState = "all" | "none" | "partial";
+
+export interface MerchColorGroup<
+  T extends MerchVariantLike = MerchVariantLike,
+> {
+  readonly color: string;
+  readonly colorCode: null | string;
+  readonly previewVariantId: string;
+  readonly selectedCount: number;
+  readonly state: MerchColorGroupState;
+  readonly variants: T[];
+}
+
+export const merchColorGroups = <T extends MerchVariantLike>(
+  available: readonly T[],
+  variantIds: readonly string[]
+): MerchColorGroup<T>[] => {
+  const selected = new Set(variantIds),
+    groups = new Map<
+      string,
+      { color: string; colorCode: null | string; variants: T[] }
+    >();
+
+  for (const variant of available) {
+    const color = merchColorKey(variant);
+    const existing = groups.get(color);
+    if (existing) {
+      existing.variants.push(variant);
+      continue;
+    }
+    groups.set(color, {
+      color,
+      colorCode: variant.colorCode ?? null,
+      variants: [variant],
+    });
+  }
+
+  return [...groups.values()].map((group) => {
+    const selectedCount = group.variants.filter((variant) =>
+        selected.has(variant.id)
+      ).length,
+      state: MerchColorGroupState =
+        selectedCount === 0
+          ? "none"
+          : selectedCount === group.variants.length
+            ? "all"
+            : "partial";
+
+    return {
+      color: group.color,
+      colorCode: group.colorCode,
+      previewVariantId: group.variants[0]?.id ?? "",
+      selectedCount,
+      state,
+      variants: group.variants,
+    };
+  });
+};
+
+export const setMerchColorIncluded = <T extends MerchVariantLike>(
+  available: readonly T[],
+  variantIds: readonly string[],
+  previewVariant: string,
+  color: string,
+  included: boolean
+): {
+  readonly error: null | string;
+  readonly previewVariant: string;
+  readonly variantIds: string[];
+} => {
+  const group = available.filter((variant) => merchColorKey(variant) === color),
+    groupIds = new Set(group.map((variant) => variant.id));
+
+  if (included) {
+    const additions = group
+      .filter((variant) => !variantIds.includes(variant.id))
+      .map((variant) => variant.id);
+    if (variantIds.length + additions.length > MERCH_MAX_VARIANTS) {
+      return {
+        error:
+          "A design can include up to 250 variants. Remove some sizes before adding this color.",
+        previewVariant,
+        variantIds: [...variantIds],
+      };
+    }
+    return {
+      error: null,
+      previewVariant: group[0]?.id ?? previewVariant,
+      variantIds: [...variantIds, ...additions],
+    };
+  }
+
+  const remaining = variantIds.filter((id) => !groupIds.has(id)),
+    nextPreview = groupIds.has(previewVariant)
+      ? (available.find((variant) => remaining.includes(variant.id))?.id ?? "")
+      : previewVariant;
+
+  return { error: null, previewVariant: nextPreview, variantIds: remaining };
+};
+
+export const toggleMerchVariantSelection = (
+  variantIds: readonly string[],
+  variantId: string,
+  checked: boolean
+): { readonly error: null | string; readonly variantIds: string[] } => {
+  if (!checked) {
+    return {
+      error: null,
+      variantIds: variantIds.filter((id) => id !== variantId),
+    };
+  }
+  if (variantIds.includes(variantId)) {
+    return { error: null, variantIds: [...variantIds] };
+  }
+  if (variantIds.length >= MERCH_MAX_VARIANTS) {
+    return {
+      error: `A design can include up to ${MERCH_MAX_VARIANTS} variants. Remove some before adding another.`,
+      variantIds: [...variantIds],
+    };
+  }
+  return { error: null, variantIds: [...variantIds, variantId] };
+};
+
 export const merchVariantColors = <T extends MerchVariantLike>(
   variants: readonly T[]
 ): { readonly color: string; readonly colorCode: null | string }[] => {
@@ -268,15 +523,18 @@ export const merchVariantSizes = <T extends MerchVariantLike>(
   return [...seen];
 };
 
+export const merchPlacementTitle = (placement: string): string =>
+  placement
+    .replaceAll("_", " ")
+    .replaceAll(/\b\w/gu, (letter) => letter.toUpperCase());
+
 export const merchPlacementLabels = (
   product: MerchProductLike | undefined
 ): string[] => {
   const labels: string[] = [],
     seen = new Set<string>();
   const add = (raw: string) => {
-    const label = raw
-      .replaceAll("_", " ")
-      .replaceAll(/\b\w/gu, (letter) => letter.toUpperCase());
+    const label = merchPlacementTitle(raw);
     if (label && !seen.has(label)) {
       seen.add(label);
       labels.push(label);
@@ -307,15 +565,22 @@ export const merchProductLabel = (product: MerchProductLike): string =>
     ? `${product.name} (${product.brand.trim()})`
     : product.name;
 
-export const merchPrintAreaLabel = (area: MerchPrintArea): string => {
-  const placement = area.placement
-    .replaceAll("_", " ")
-    .replaceAll(/\b\w/gu, (letter) => letter.toUpperCase());
-  return `${placement} - ${Math.round(area.width)} x ${Math.round(area.height)} px`;
-};
+export const merchPrintAreaLabel = (area: MerchPrintArea): string =>
+  `${merchPlacementTitle(area.placement)} - ${formatInches(area.width)} x ${formatInches(area.height)} in`;
+
+export const merchPrintAreaSummary = (area: MerchPrintArea): string =>
+  `${area.placement.replaceAll("_", " ")} · ${formatInches(area.width)} x ${formatInches(area.height)} in · ${area.dpi} DPI minimum`;
 
 export const formatMerchPrice = (cents: number): string =>
-  `$${(cents / 100).toFixed(2)}`;
+  `${cents < 0 ? "-" : ""}$${(Math.abs(cents) / 100).toFixed(2)}`;
+
+export const formatMerchPriceRange = (
+  low: number,
+  high: number | null = null
+): string =>
+  high === null || high === low
+    ? formatMerchPrice(low)
+    : `${formatMerchPrice(low)} to ${formatMerchPrice(high)}`;
 
 export const parsePriceToCents = (value: string): number | null => {
   const trimmed = value.trim().replace(/^\$/u, "");
@@ -337,14 +602,77 @@ export const merchEditorConfig = (
   ) {
     return null;
   }
-  return {
-    artwork: {
+  const artwork = {
       height: Math.round(input.artwork.height),
       width: Math.round(input.artwork.width),
     },
-    position: fitMerchArtwork(input.printArea, input.artwork),
+    position = input.position
+      ? normalizeMerchPosition(input.position, input.printArea, artwork)
+      : fitMerchArtwork(input.printArea, artwork);
+
+  return {
+    artwork,
+    position,
     printArea: input.printArea,
     variantIds: [...input.variantIds],
+    version: 1,
+  };
+};
+
+const hasFiniteNumbers = (
+  entry: Record<string, unknown> | undefined,
+  keys: string[]
+): boolean =>
+  Boolean(entry) &&
+  keys.every(
+    (key) =>
+      typeof entry?.[key] === "number" && Number.isFinite(entry[key] as number)
+  );
+
+export const parseMerchEditorConfig = (
+  value: unknown
+): MerchEditorConfig | null => {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const record = value as Record<string, unknown>,
+    artwork = record.artwork as Record<string, unknown> | undefined,
+    position = record.position as Record<string, unknown> | undefined,
+    printArea = record.printArea as Record<string, unknown> | undefined,
+    { variantIds } = record;
+
+  if (
+    record.version !== 1 ||
+    !hasFiniteNumbers(artwork, ["height", "width"]) ||
+    !hasFiniteNumbers(position, ["height", "left", "top", "width"]) ||
+    !hasFiniteNumbers(printArea, ["dpi", "height", "width"]) ||
+    typeof printArea?.placement !== "string" ||
+    typeof printArea?.technique !== "string" ||
+    !Array.isArray(variantIds) ||
+    !variantIds.every((id) => typeof id === "string" && id.length > 0)
+  ) {
+    return null;
+  }
+
+  return {
+    artwork: {
+      height: artwork?.height as number,
+      width: artwork?.width as number,
+    },
+    position: {
+      height: position?.height as number,
+      left: position?.left as number,
+      top: position?.top as number,
+      width: position?.width as number,
+    },
+    printArea: {
+      dpi: printArea?.dpi as number,
+      height: printArea?.height as number,
+      placement: printArea?.placement as string,
+      technique: printArea?.technique as string,
+      width: printArea?.width as number,
+    },
+    variantIds: [...(variantIds as string[])],
     version: 1,
   };
 };
@@ -397,6 +725,12 @@ export const validateMerchDesign = (
       stepId: "price",
     };
   }
+  if (input.variantIds.length > MERCH_MAX_VARIANTS) {
+    return {
+      message: `A design can include up to ${MERCH_MAX_VARIANTS} variants.`,
+      stepId: "price",
+    };
+  }
   if (new Set(input.variantIds).size !== input.variantIds.length) {
     return {
       message: "Select each variant only once.",
@@ -441,7 +775,7 @@ export const buildMerchDesignPayload = (input: MerchDesignFormInput) => {
   }
 
   return {
-    ...(description ? { description } : {}),
+    description,
     designFileObjectKey: input.artwork.objectKey,
     editorConfig: config,
     placement: input.printArea?.placement ?? input.placement,
@@ -471,7 +805,257 @@ export const MERCH_DESIGN_STATUS_LABELS: Record<string, string> = {
 export const merchDesignStatusLabel = (status: string): string =>
   MERCH_DESIGN_STATUS_LABELS[status] ?? status;
 
+export const merchDesignReviewStatusLabel = (status: string): string => {
+  if (status === "published") {
+    return "Published";
+  }
+  if (status === "archived") {
+    return "Archived";
+  }
+  return "Private draft";
+};
+
 export const isPublishedMerchDesign = (design: {
   readonly publishedAt?: null | string;
   readonly status: string;
 }): boolean => design.status === "published" || Boolean(design.publishedAt);
+
+export const isMerchDesignLocked = (design: {
+  readonly publishedAt?: null | string;
+  readonly status: string;
+}): boolean =>
+  Boolean(design.publishedAt) ||
+  design.status === "published" ||
+  design.status === "archived";
+
+export const merchDesignPublishAction = (design: {
+  readonly readyMockupCount: number;
+  readonly status: string;
+}): {
+  readonly canArchive: boolean;
+  readonly canTogglePublish: boolean;
+  readonly label: "Publish" | "Unpublish";
+} => ({
+  canArchive: design.status !== "archived",
+  canTogglePublish:
+    design.status !== "archived" &&
+    (design.status === "published" || design.readyMockupCount > 0),
+  label: design.status === "published" ? "Unpublish" : "Publish",
+});
+
+export const merchDesignMockupsReady = (
+  editorConfig: unknown,
+  mockups: readonly {
+    readonly catalogVariantId: string;
+    readonly mockupUrl: null | string;
+    readonly status: string;
+  }[]
+): boolean => {
+  const images = mockups.filter(
+      (mockup) => mockup.status === "completed" && Boolean(mockup.mockupUrl)
+    ),
+    ids = parseMerchEditorConfig(editorConfig)?.variantIds;
+
+  return ids
+    ? ids.every((id) => images.some((mockup) => mockup.catalogVariantId === id))
+    : images.length > 0;
+};
+
+export const estimatedMerchProceedsCents = ({
+  costs,
+  platformFeeBps,
+  priceCents,
+}: {
+  readonly costs: readonly number[];
+  readonly platformFeeBps: number;
+  readonly priceCents: number;
+}): {
+  readonly high: number;
+  readonly low: number;
+  readonly platformFeePercent: number;
+} | null => {
+  if (
+    !Number.isFinite(priceCents) ||
+    priceCents <= 0 ||
+    costs.length === 0 ||
+    !Number.isFinite(platformFeeBps)
+  ) {
+    return null;
+  }
+  const validCosts = costs.filter((cost) => Number.isFinite(cost) && cost >= 0);
+  if (validCosts.length === 0) {
+    return null;
+  }
+  const fee = Math.round((priceCents * platformFeeBps) / 10_000);
+  return {
+    high: priceCents - fee - Math.min(...validCosts),
+    low: priceCents - fee - Math.max(...validCosts),
+    platformFeePercent: platformFeeBps / 100,
+  };
+};
+
+export type MerchProductStatusFilter =
+  | "all"
+  | "archived"
+  | "draft"
+  | "published"
+  | "ready";
+
+export type MerchProductTypeFilter = "all" | "merch" | "physical";
+
+export interface MerchProductRowSourceDesign {
+  readonly id: string;
+  readonly mockupCount: number;
+  readonly publishedAt: null | string;
+  readonly readyMockupCount: number;
+  readonly retailPriceCents: number;
+  readonly status: string;
+  readonly title: string;
+}
+
+export interface MerchProductRowSourceRelease {
+  readonly id: string;
+  readonly kunakiProductId: null | string;
+  readonly mediaFormat: string;
+  readonly retailPriceCents: number;
+  readonly status: string;
+  readonly title: string;
+}
+
+export interface MerchProductRow<
+  D extends MerchProductRowSourceDesign = MerchProductRowSourceDesign,
+  R extends MerchProductRowSourceRelease = MerchProductRowSourceRelease,
+> {
+  readonly design?: D;
+  readonly id: string;
+  readonly physical?: R;
+  readonly priceCents: number;
+  readonly status: string;
+  readonly title: string;
+  readonly type: "merch" | "physical";
+}
+
+export const MERCH_PRODUCT_STATUS_OPTIONS = [
+  "all",
+  "draft",
+  "ready",
+  "published",
+  "archived",
+] as const satisfies readonly MerchProductStatusFilter[];
+
+export const MERCH_PRODUCT_STATUS_FILTER_LABELS: Record<
+  MerchProductStatusFilter,
+  string
+> = {
+  all: "All statuses",
+  archived: "Archived",
+  draft: "Draft",
+  published: "Published",
+  ready: "Ready",
+};
+
+export const MERCH_PRODUCT_TYPE_OPTIONS = [
+  "all",
+  "merch",
+  "physical",
+] as const satisfies readonly MerchProductTypeFilter[];
+
+export const MERCH_PRODUCT_TYPE_FILTER_LABELS: Record<
+  MerchProductTypeFilter,
+  string
+> = {
+  all: "All types",
+  merch: "Merch",
+  physical: "Physical media",
+};
+
+export const buildMerchProductRows = <
+  D extends MerchProductRowSourceDesign,
+  R extends MerchProductRowSourceRelease,
+>(
+  designs: readonly D[],
+  releases: readonly R[]
+): MerchProductRow<D, R>[] => [
+  ...designs.map((design) => ({
+    design,
+    id: `merch-${design.id}`,
+    priceCents: design.retailPriceCents,
+    status: design.status,
+    title: design.title,
+    type: "merch" as const,
+  })),
+  ...releases.map((physical) => ({
+    id: `physical-${physical.id}`,
+    physical,
+    priceCents: physical.retailPriceCents,
+    status: physical.status,
+    title: physical.title,
+    type: "physical" as const,
+  })),
+];
+
+export const filterMerchProductRows = <
+  T extends {
+    readonly status: string;
+    readonly title: string;
+    readonly type: "merch" | "physical";
+  },
+>(
+  rows: readonly T[],
+  {
+    search,
+    status,
+    type,
+  }: {
+    readonly search: string;
+    readonly status: MerchProductStatusFilter;
+    readonly type: MerchProductTypeFilter;
+  }
+): T[] => {
+  const query = search.trim().toLowerCase();
+  return rows.filter(
+    (row) =>
+      (!query || row.title.toLowerCase().includes(query)) &&
+      (status === "all" || row.status === status) &&
+      (type === "all" || row.type === type)
+  );
+};
+
+export const paginateMerchProductRows = <T>(
+  rows: readonly T[],
+  page: number
+): {
+  readonly end: number;
+  readonly page: number;
+  readonly pages: number;
+  readonly start: number;
+  readonly visible: T[];
+} => {
+  const pages = Math.max(1, Math.ceil(rows.length / MERCH_PRODUCTS_PAGE_SIZE)),
+    currentPage = clamp(Number.isFinite(page) ? Math.trunc(page) : 1, 1, pages),
+    startIndex = (currentPage - 1) * MERCH_PRODUCTS_PAGE_SIZE;
+
+  return {
+    end: Math.min(currentPage * MERCH_PRODUCTS_PAGE_SIZE, rows.length),
+    page: currentPage,
+    pages,
+    start: rows.length === 0 ? 0 : startIndex + 1,
+    visible: rows.slice(startIndex, startIndex + MERCH_PRODUCTS_PAGE_SIZE),
+  };
+};
+
+export const merchMediaFormatLabel = (format: string): string => {
+  if (format === "cd") {
+    return "Audio CD";
+  }
+  if (format === "dvd") {
+    return "Video DVD";
+  }
+  if (format === "vinyl_12") {
+    return '12" Vinyl';
+  }
+  if (format === "vinyl_7") {
+    return '7" Vinyl';
+  }
+  return format;
+};
