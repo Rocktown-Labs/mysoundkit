@@ -22,6 +22,7 @@ export function MerchEditorCanvas({
   area,
   disabled = false,
   onChange,
+  onDragChange,
   position,
   src,
   theme,
@@ -29,6 +30,7 @@ export function MerchEditorCanvas({
   readonly area: MerchPrintArea;
   readonly disabled?: boolean;
   readonly onChange: (position: MerchPosition) => void;
+  readonly onDragChange?: (dragging: boolean) => void;
   readonly position: MerchPosition;
   readonly src: string;
   readonly theme: CreationTheme;
@@ -53,6 +55,7 @@ export function MerchEditorCanvas({
         x: event.nativeEvent.pageX,
         y: event.nativeEvent.pageY,
       };
+      onDragChange?.(true);
     },
     handleMove = (event: GestureResponderEvent) => {
       const origin = dragRef.current;
@@ -72,7 +75,10 @@ export function MerchEditorCanvas({
       );
     },
     clearDrag = () => {
-      dragRef.current = null;
+      if (dragRef.current) {
+        dragRef.current = null;
+        onDragChange?.(false);
+      }
     };
 
   return (
@@ -100,6 +106,7 @@ export function MerchEditorCanvas({
           onResponderMove={handleMove}
           onResponderRelease={clearDrag}
           onResponderTerminate={clearDrag}
+          onResponderTerminationRequest={() => disabled}
           onStartShouldSetResponder={() => !disabled}
           style={[
             styles.artworkBox,

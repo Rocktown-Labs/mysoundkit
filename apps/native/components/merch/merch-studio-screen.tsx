@@ -390,8 +390,8 @@ function CreateProductChooser({
             ))}
           </View>
           <Text style={[styles.chooserFootnote, { color: theme.mutedText }]}>
-            Physical editions require a linked Kunaki product before they can go
-            on sale.
+            Physical editions require a linked product before they can go on
+            sale.
           </Text>
         </View>
       </View>

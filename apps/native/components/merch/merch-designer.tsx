@@ -45,6 +45,7 @@ import {
   isMerchDesignLocked,
   merchColorGroups,
   merchEditorConfig,
+  merchPlacementTitle,
   merchSwatchColor,
   parseMerchEditorConfig,
   setMerchColorIncluded,
@@ -100,16 +101,11 @@ const textsForPosition = (position: MerchPosition | null): PositionTexts =>
     : EMPTY_POSITION_TEXTS;
 
 const placementName = (placement: string): string =>
-  placement.replaceAll("_", " ");
+  merchPlacementTitle(placement);
 
-const variantLabel = (variant: MerchCatalogVariant): string => {
-  const parts = [
-    variant.name,
-    variant.color && variant.color !== variant.name ? variant.color : null,
-    variant.size,
-  ].filter(Boolean);
-  return parts.join(" · ") || variant.name;
-};
+const variantLabel = (variant: MerchCatalogVariant): string =>
+  variant.name.trim() ||
+  [variant.color, variant.size].filter(Boolean).join(" · ");
 
 /**
  * Full-screen merch designer modal. Artwork upload and placement come first so
@@ -186,6 +182,7 @@ function MerchDesignerModalView({
     [areaKey, setAreaKey] = useState(
       initialArea?.placement ?? session.design?.placement ?? ""
     ),
+    [draggingCanvas, setDraggingCanvas] = useState(false),
     area = areas.find((entry) => entry.placement === areaKey) ?? initialArea,
     [title, setTitle] = useState(session.design?.title ?? ""),
     [description, setDescription] = useState(session.design?.description ?? ""),
@@ -824,6 +821,7 @@ function MerchDesignerModalView({
               area={area}
               disabled={pending}
               onChange={applyPosition}
+              onDragChange={setDraggingCanvas}
               position={position}
               src={previewUri}
               theme={theme}
@@ -1262,6 +1260,7 @@ function MerchDesignerModalView({
           <ScrollView
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
+            scrollEnabled={!draggingCanvas}
             showsVerticalScrollIndicator={false}
           >
             {stage === "review" && saved ? (

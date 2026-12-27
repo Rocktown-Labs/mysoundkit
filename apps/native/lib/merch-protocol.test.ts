@@ -116,7 +116,7 @@ describe("native merch protocol", () => {
     ).toBe("Tee (Heavy)");
     expect(merchPrintAreaLabel(area)).toBe("Front - 12 x 12 in");
     expect(merchPrintAreaSummary(area)).toBe(
-      "front · 12 x 12 in · 150 DPI minimum"
+      "Front · 12 x 12 in · 150 DPI minimum"
     );
     expect(formatMerchPrice(3200)).toBe("$32.00");
     expect(formatMerchPrice(-400)).toBe("-$4.00");

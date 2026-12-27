@@ -569,7 +569,7 @@ export const merchPrintAreaLabel = (area: MerchPrintArea): string =>
   `${merchPlacementTitle(area.placement)} - ${formatInches(area.width)} x ${formatInches(area.height)} in`;
 
 export const merchPrintAreaSummary = (area: MerchPrintArea): string =>
-  `${area.placement.replaceAll("_", " ")} · ${formatInches(area.width)} x ${formatInches(area.height)} in · ${area.dpi} DPI minimum`;
+  `${merchPlacementTitle(area.placement)} · ${formatInches(area.width)} x ${formatInches(area.height)} in · ${area.dpi} DPI minimum`;
 
 export const formatMerchPrice = (cents: number): string =>
   `${cents < 0 ? "-" : ""}$${(Math.abs(cents) / 100).toFixed(2)}`;

@@ -26,6 +26,7 @@ import {
   formatMerchPriceRange,
   merchDesignMockupsReady,
   merchDesignReviewStatusLabel,
+  merchPlacementTitle,
   parseMerchEditorConfig,
   parsePriceToCents,
 } from "@/lib/merch-protocol";
@@ -371,7 +372,7 @@ export function MerchReviewStage({
             Printed on demand. No minimum orders.
           </Text>
           <Text style={[styles.infoText, { color: theme.mutedText }]}>
-            {total} selected variants · {current.placement.replaceAll("_", " ")}{" "}
+            {total} selected variants · {merchPlacementTitle(current.placement)}{" "}
             · {current.technique.toUpperCase()}
           </Text>
           {onEdit && !current.publishedAt ? (

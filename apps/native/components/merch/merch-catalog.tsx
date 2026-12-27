@@ -636,17 +636,17 @@ const styles = StyleSheet.create({
   hero: {
     borderBottomWidth: 1,
     borderTopWidth: 1,
-    gap: 10,
-    paddingVertical: 20,
+    gap: 7,
+    paddingVertical: 13,
   },
-  heroCopy: { fontSize: 13.5, fontWeight: "500", lineHeight: 20 },
+  heroCopy: { fontSize: 13, fontWeight: "500", lineHeight: 18 },
   heroEyebrow: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: "800",
     letterSpacing: 1.4,
     textTransform: "uppercase",
   },
-  heroTitle: { fontSize: 28, fontWeight: "800", letterSpacing: -0.6 },
+  heroTitle: { fontSize: 24, fontWeight: "800", letterSpacing: -0.5 },
   modalHeader: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingBottom: 12,
@@ -656,10 +656,10 @@ const styles = StyleSheet.create({
   retailText: { fontSize: 19, fontWeight: "800", letterSpacing: -0.3 },
   root: { flex: 1 },
   scrollContent: {
-    gap: 16,
-    paddingBottom: 48,
+    gap: 12,
+    paddingBottom: 40,
     paddingHorizontal: 18,
-    paddingTop: 8,
+    paddingTop: 4,
   },
   swatchChip: {
     alignItems: "center",

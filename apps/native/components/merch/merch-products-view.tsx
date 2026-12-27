@@ -432,7 +432,7 @@ function MerchProductRowCard({
           </Text>
           {physical && !physical.kunakiProductId ? (
             <Text style={[styles.setupText, { color: "#E05D4D" }]}>
-              Setup required: link a Kunaki product in your project.
+              Setup required: link a physical product in your project.
             </Text>
           ) : null}
         </View>
