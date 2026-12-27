@@ -19,6 +19,7 @@ const columns = [
   ],
   files = [{ path: "packages/db/src/schema/app.ts", sha256: "a".repeat(64) }],
   baseline = {
+    approvedAdditiveColumns: [],
     columnCount: 2,
     columnsSha256: columnsFingerprint(columns),
     files,
@@ -69,6 +70,66 @@ test("type modifiers are significant to the release contract", () => {
   assert.notEqual(
     columnsFingerprint([{ ...columns[0], type: "numeric(10,2)" }]),
     columnsFingerprint([{ ...columns[0], type: "numeric" }])
+  );
+});
+test("only the explicitly reviewed additive production column is accepted", () => {
+  const addition = {
+      column: "samples_cleared",
+      default: "false",
+      required: true,
+      table: "tracks",
+      type: "boolean",
+    },
+    expanded = {
+      ...valid,
+      baseline: { ...baseline, approvedAdditiveColumns: [addition] },
+      columns: [
+        ...columns,
+        {
+          ...addition,
+          column_default: "false",
+        },
+      ],
+    };
+  assert.deepEqual(contractFindings(expanded), []);
+  assert.deepEqual(
+    contractFindings({ ...expanded, requireApprovedAdditions: true }),
+    []
+  );
+  assert.deepEqual(
+    contractFindings({ ...expanded, columns: columns.toReversed() }),
+    []
+  );
+  assert.ok(
+    contractFindings({
+      ...valid,
+      baseline: expanded.baseline,
+      requireApprovedAdditions: true,
+    }).includes("approved_schema_addition_missing")
+  );
+  assert.ok(
+    contractFindings({
+      ...expanded,
+      columns: expanded.columns.map((column) =>
+        column.column === "samples_cleared"
+          ? { ...column, column_default: "true" }
+          : column
+      ),
+    }).includes("database_column_contract_mismatch")
+  );
+  assert.ok(
+    contractFindings({
+      ...expanded,
+      columns: [
+        ...expanded.columns,
+        {
+          column: "unexpected",
+          required: false,
+          table: "tracks",
+          type: "text",
+        },
+      ],
+    }).includes("database_column_contract_mismatch")
   );
 });
 test("database check uses a read-only transaction and rolls back even on failure", async () => {

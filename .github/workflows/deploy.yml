@@ -162,8 +162,20 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
-      - name: Check reviewed public schema baseline (read-only)
+      - name: Check production schema before reviewed migration
         run: node scripts/public-schema-contract.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: Apply pinned production schema migration 0066
+        run: node scripts/production-schema-migrate.mjs --migration 0066 --sha256 efb5258077be542c427bfffa7cacf29458a09a86e48498b483fa5b8d845694a2
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SOUNDKIT_DATABASE_TARGET: rocktownlabs/soundkit/main
+          SOUNDKIT_ISOLATION_MODE: enforce
+
+      - name: Check reviewed public schema after migration
+        run: node scripts/public-schema-contract.mjs --require-approved-additions
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
