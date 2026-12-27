@@ -1,13 +1,5 @@
-import { NativePlaceholderScreen } from "@/components/native-placeholder-screen";
+import { BattleHubScreen } from "@/components/battles/battle-hub-screen";
 
 export default function DashboardBattlesScreen() {
-  return (
-    <NativePlaceholderScreen
-      description="Review battle requests, discovery, challenges, and matchups."
-      route="/dashboard/live/battles"
-      section="Dashboard"
-      sectionHref="/dashboard"
-      title="Battles"
-    />
-  );
+  return <BattleHubScreen />;
 }

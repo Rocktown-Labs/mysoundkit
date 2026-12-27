@@ -1,13 +1,5 @@
-import { NativePlaceholderScreen } from "@/components/native-placeholder-screen";
+import { NewVideoScreen } from "@/components/videos/new-video-screen";
 
-export default function NewVideoScreen() {
-  return (
-    <NativePlaceholderScreen
-      description="Prepare a music video for publishing."
-      route="/dashboard/videos/new"
-      section="Dashboard"
-      sectionHref="/dashboard"
-      title="New Video"
-    />
-  );
+export default function NewVideoRoute() {
+  return <NewVideoScreen />;
 }

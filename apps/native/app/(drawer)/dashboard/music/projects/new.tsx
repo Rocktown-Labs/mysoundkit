@@ -1,13 +1,5 @@
-import { NativePlaceholderScreen } from "@/components/native-placeholder-screen";
+import { NewProjectScreen } from "@/components/projects/new-project-screen";
 
-export default function NewProjectScreen() {
-  return (
-    <NativePlaceholderScreen
-      description="Create an album, EP, or mixtape."
-      route="/dashboard/projects/new"
-      section="Dashboard"
-      sectionHref="/dashboard"
-      title="New Project"
-    />
-  );
+export default function NewProjectRoute() {
+  return <NewProjectScreen />;
 }

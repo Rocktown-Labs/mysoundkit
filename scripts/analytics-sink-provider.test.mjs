@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { CloudflareEnvironment } from "alchemy/Cloudflare";
-import { Sink, SinkProvider } from "alchemy/Cloudflare/Pipelines";
+import { CloudflareEnvironment } from "@alchemy.run/cloudflare/CloudflareEnvironment";
+import { Sink, SinkProvider } from "@alchemy.run/cloudflare/Pipelines";
 import { Provider } from "alchemy/Provider";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -60,7 +60,7 @@ for (const [label, credentials] of [
 }
 
 test("equal redacted sink credentials do not replace the sink", async () => {
-  assert.equal(await diff(props()), undefined);
+  assert.deepEqual(await diff(props()), { action: "noop" });
 });
 
 test("rotated sink credentials still replace the sink", async () => {

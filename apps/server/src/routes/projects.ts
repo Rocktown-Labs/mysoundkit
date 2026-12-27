@@ -1,4 +1,4 @@
-/* eslint-disable complexity, unicorn/max-nested-calls, sort-vars, one-var, no-nested-ternary, unicorn/no-nested-ternary, unicorn/no-await-expression-member, unicorn/no-negated-condition */
+/* eslint-disable complexity, unicorn/max-nested-calls, sort-vars, one-var, no-nested-ternary, unicorn/no-nested-ternary, unicorn/no-await-expression-member, unicorn/no-negated-condition, unicorn/prefer-ternary */
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { createDb, isDatabaseConfigured } from "@soundkit/db";
 import {
@@ -40,6 +40,7 @@ import {
   indexSearchEntity,
   markTrackLyricsFailed,
 } from "@/lib/audio-processing";
+import { resolveCollaboratorAssignments } from "@/lib/creator-credits";
 import {
   buildProjectDetail,
   buildProjectSummaries,
@@ -71,6 +72,13 @@ import {
   PHYSICAL_PLATFORM_FEE_BPS,
 } from "@/lib/physical-pricing";
 import { isProjectExportSourceAuthorized } from "@/lib/project-export-access";
+import {
+  countProjectTracksWithUnclearSamples,
+  getProjectEpLimitMessage,
+  getProjectTrackDurationsMs,
+  getTrackDurationsMs,
+  SAMPLES_NOT_CLEARED_PROJECT_MESSAGE,
+} from "@/lib/project-limits";
 import {
   genreSlugFromExploreFilter,
   profileRegionCondition,
@@ -504,7 +512,10 @@ app.openapi(
       );
     if (hasInvalidTrackObject || hasInvalidProjectObject) {
       return c.json(
-        { message: "An uploaded object does not belong to this user." },
+        {
+          message:
+            "One of these files isn't from your upload. Upload it again.",
+        },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -544,10 +555,40 @@ app.openapi(
             );
         if (sourceTracks.length !== existingTrackIds.length) {
           return c.json(
-            { message: "One or more selected tracks is unavailable." },
+            {
+              message:
+                "One or more of the tracks you chose isn't available. Refresh your library and try again.",
+            },
             HttpStatusCodes.BAD_REQUEST
           );
         }
+      }
+
+      const existingTrackCheck = await getTrackDurationsMs(
+          db,
+          existingTrackIds
+        ),
+        epLimitMessage = getProjectEpLimitMessage({
+          durationsMs: [
+            ...existingTrackCheck.durationsMs,
+            ...body.newTracks.map((track) => track.durationMs ?? null),
+          ],
+          projectType: body.projectType,
+        });
+
+      if (epLimitMessage) {
+        return c.json({ message: epLimitMessage }, HttpStatusCodes.BAD_REQUEST);
+      }
+
+      const projectHasUnclearSamples =
+        existingTrackCheck.rows.some((track) => !track.samplesCleared) ||
+        body.newTracks.some((track) => !track.samplesCleared);
+
+      if (body.isForSale && projectHasUnclearSamples) {
+        return c.json(
+          { message: SAMPLES_NOT_CLEARED_PROJECT_MESSAGE },
+          HttpStatusCodes.BAD_REQUEST
+        );
       }
 
       const projectStatus =
@@ -614,6 +655,7 @@ app.openapi(
           ownerUserId: user.id,
           productionStatus: "demo",
           releaseStrategy: "private",
+          samplesCleared: newTrack.samplesCleared ?? false,
           slug: uniqueSlug(newTrack.title),
           streamingLinks: newTrack.streamingLinks,
           title: newTrack.title,
@@ -632,7 +674,6 @@ app.openapi(
             durationMs: newTrack.durationMs ?? null,
             id: crypto.randomUUID(),
             metadata: {
-              durationMs: newTrack.durationMs ?? null,
               originalFileName: newTrack.fileName ?? newTrack.title,
             },
             mimeType: newTrack.mimeType ?? null,
@@ -699,96 +740,87 @@ app.openapi(
         }
       }
 
-      if (body.collaborators.length > 0) {
-        const collaboratorRows = body.collaborators.map((collaborator) => ({
+      const resolvedCollaborators = resolveCollaboratorAssignments(
+          body.collaborators,
+          { email: user.email, name: user.name, userId: user.id },
+          { defaultAlsoCreditAsWriter: body.collaborators.length === 0 }
+        ),
+        collaboratorRows = resolvedCollaborators.map((collaborator) => ({
           canDelete: false,
           canEdit: true,
           canUpload: true,
           collaboratorRole: collaborator.role,
-          collaboratorUserId: collaborator.userId ?? null,
+          collaboratorUserId: collaborator.userId,
           createdAt: now,
           id: crypto.randomUUID(),
           invitationStatus: collaborator.userId
             ? ("accepted" as const)
             : ("pending" as const),
-          inviteEmail: collaborator.inviteEmail ?? null,
+          inviteEmail: collaborator.inviteEmail,
           invitedByUserId: user.id,
           projectId,
         }));
 
-        await db.insert(projectCollaborators).values(collaboratorRows);
+      await db.insert(projectCollaborators).values(collaboratorRows);
 
-        for (const collaborator of collaboratorRows) {
-          if (collaborator.collaboratorUserId) {
-            await notify(
-              {
-                actorUserId: user.id,
-                data: {
-                  actionPath: `/dashboard/projects/${projectId}`,
-                  actorName: user.name ?? "Someone",
-                  workTitle: body.title,
-                  workType: "project",
-                },
-                entity: { id: projectId, type: "project" },
-                eventId: collaborator.id,
-                recipientUserId: collaborator.collaboratorUserId,
-                type: "collaboration.invited",
-              },
-              { emailQueue: c.env.EMAIL_DELIVERY_QUEUE }
-            );
-          } else if (
-            collaborator.inviteEmail &&
-            collaborator.inviteEmail.toLowerCase() !==
-              (user.email ?? "").toLowerCase()
-          ) {
-            await notifyCollaboratorInviteEmail({
-              actionPath: `/dashboard/projects/${projectId}`,
-              inviteEmail: collaborator.inviteEmail,
-              inviteId: collaborator.id,
-              inviterName: user.name ?? "Someone",
-              queue: c.env.EMAIL_DELIVERY_QUEUE,
-              workTitle: body.title,
-              workType: "project",
-            });
+      for (const collaborator of collaboratorRows) {
+        if (collaborator.collaboratorUserId) {
+          // Auto-credited creator rows must not notify the uploader.
+          if (collaborator.collaboratorUserId === user.id) {
+            continue;
           }
+          await notify(
+            {
+              actorUserId: user.id,
+              data: {
+                actionPath: `/dashboard/projects/${projectId}`,
+                actorName: user.name ?? "Someone",
+                workTitle: body.title,
+                workType: "project",
+              },
+              entity: { id: projectId, type: "project" },
+              eventId: collaborator.id,
+              recipientUserId: collaborator.collaboratorUserId,
+              type: "collaboration.invited",
+            },
+            { emailQueue: c.env.EMAIL_DELIVERY_QUEUE }
+          );
+        } else if (
+          collaborator.inviteEmail &&
+          collaborator.inviteEmail.toLowerCase() !==
+            (user.email ?? "").toLowerCase()
+        ) {
+          await notifyCollaboratorInviteEmail({
+            actionPath: `/dashboard/projects/${projectId}`,
+            inviteEmail: collaborator.inviteEmail,
+            inviteId: collaborator.id,
+            inviterName: user.name ?? "Someone",
+            queue: c.env.EMAIL_DELIVERY_QUEUE,
+            workTitle: body.title,
+            workType: "project",
+          });
         }
       }
 
-      const projectCreditRows = body.collaborators
-        .filter(
+      const trackCreditAssignments = resolvedCollaborators.filter(
           (collaborator) =>
-            collaborator.userId && collaborator.userId !== user.id
-        )
-        .flatMap((collaborator) =>
-          newTrackIds.flatMap((trackId) => {
-            const baseRow = {
-              canDelete: false,
-              canEdit: true,
-              canUpload: true,
-              collaboratorRole: collaborator.role,
-              collaboratorUserId: collaborator.userId,
-              id: crypto.randomUUID(),
-              invitationStatus: "accepted" as const,
-              invitedByUserId: user.id,
-              trackId,
-            };
-
-            if (
-              collaborator.alsoCreditAsWriter &&
-              collaborator.role !== "songwriter"
-            ) {
-              return [
-                baseRow,
-                {
-                  ...baseRow,
-                  collaboratorRole: "songwriter" as const,
-                  id: crypto.randomUUID(),
-                },
-              ];
-            }
-
-            return [baseRow];
-          })
+            collaborator.userId !== null || collaborator.inviteEmail !== null
+        ),
+        projectCreditRows = trackCreditAssignments.flatMap((collaborator) =>
+          newTrackIds.map((trackId) => ({
+            canDelete: false,
+            canEdit: true,
+            canUpload: true,
+            collaboratorRole: collaborator.role,
+            collaboratorUserId: collaborator.userId,
+            id: crypto.randomUUID(),
+            invitationStatus: collaborator.userId
+              ? ("accepted" as const)
+              : ("pending" as const),
+            inviteEmail: collaborator.inviteEmail,
+            invitedByUserId: user.id,
+            trackId,
+          }))
         );
       if (projectCreditRows.length > 0) {
         await db.insert(trackCollaborators).values(projectCreditRows);
@@ -909,7 +941,7 @@ app.openapi(
           message:
             error instanceof Error
               ? error.message
-              : "Failed to create project record.",
+              : "We couldn't create your project. Please try again.",
         },
         HttpStatusCodes.INTERNAL_SERVER_ERROR
       );
@@ -963,7 +995,7 @@ app.openapi(
 
     if (!isDatabaseConfigured()) {
       return c.json(
-        { message: "Database is not configured." },
+        { message: "SoundKit isn't available right now. Please try again." },
         HttpStatusCodes.NOT_FOUND
       );
     }
@@ -1009,6 +1041,31 @@ app.openapi(
       return c.json(unauthorizedMessage, HttpStatusCodes.UNAUTHORIZED);
     }
 
+    const nextProjectType = body.projectType ?? existingProject.projectType;
+    if (body.projectType === "ep") {
+      const durationsMs = await getProjectTrackDurationsMs(db, projectId),
+        epLimitMessage = getProjectEpLimitMessage({
+          durationsMs,
+          projectType: nextProjectType,
+        });
+      if (epLimitMessage) {
+        return c.json({ message: epLimitMessage }, HttpStatusCodes.BAD_REQUEST);
+      }
+    }
+
+    if (body.isForSale === true) {
+      const unclearSampleCount = await countProjectTracksWithUnclearSamples(
+        db,
+        projectId
+      );
+      if (unclearSampleCount > 0) {
+        return c.json(
+          { message: SAMPLES_NOT_CLEARED_PROJECT_MESSAGE },
+          HttpStatusCodes.BAD_REQUEST
+        );
+      }
+    }
+
     const releaseRequested =
       body.isPublic === true ||
       body.status === "released" ||
@@ -1018,7 +1075,7 @@ app.openapi(
       if (!readiness.isReady) {
         return c.json(
           {
-            message: `Project is not ready to release: ${readiness.missing.join(" ")}`,
+            message: `This project isn't ready to release yet. ${readiness.missing.join(" ")}`,
           },
           HttpStatusCodes.CONFLICT
         );
@@ -1090,7 +1147,9 @@ app.openapi(
         )
       ) {
         return c.json(
-          { message: "Cover artwork does not belong to this user." },
+          {
+            message: "This cover art isn't from your upload. Upload it again.",
+          },
           HttpStatusCodes.BAD_REQUEST
         );
       }
@@ -1296,7 +1355,10 @@ app.openapi(
 
     if (!matchesProject) {
       return c.json(
-        { message: "Track order must include every project track once." },
+        {
+          message:
+            "The new track order must include every track in this project once.",
+        },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -1405,7 +1467,7 @@ app.openapi(
       !body.objectKey.startsWith(`uploads/${user.id}/`)
     ) {
       return c.json(
-        { message: "Uploaded project asset does not belong to this user." },
+        { message: "This file isn't from your upload. Upload it again." },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -1413,7 +1475,7 @@ app.openapi(
     const object = await c.env.MEDIA_BUCKET?.head(body.objectKey);
     if (c.env.MEDIA_BUCKET && !object) {
       return c.json(
-        { message: "Uploaded project asset was not found in storage." },
+        { message: "We couldn't find this file. Upload it again." },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -1815,9 +1877,11 @@ app.openapi(
     ]);
     const canAccessWorkspaceAsset =
       asset.assetKind !== "release_export" && Boolean(collaborator);
-    if (
-      !(project.ownerUserId === user.id || purchase || canAccessWorkspaceAsset)
-    ) {
+    if (!(
+      project.ownerUserId === user.id ||
+      purchase ||
+      canAccessWorkspaceAsset
+    )) {
       return c.json(unauthorizedMessage, HttpStatusCodes.UNAUTHORIZED);
     }
     if (
@@ -2026,8 +2090,10 @@ app.openapi(
       body: jsonContentRequired(
         z.object({
           bpm: z.number().int().positive().optional(),
+          durationMs: z.number().int().positive().optional(),
           genre: z.string().optional(),
           musicalKey: z.string().optional(),
+          samplesCleared: z.boolean().optional(),
           sourceObjectKey: z.string().min(1),
           title: z.string().trim().min(1).max(160),
         }),
@@ -2107,7 +2173,7 @@ app.openapi(
       !body.sourceObjectKey.startsWith(`uploads/${user.id}/`)
     ) {
       return c.json(
-        { message: "Uploaded project track does not belong to this user." },
+        { message: "This track file isn't from your upload. Upload it again." },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -2115,9 +2181,20 @@ app.openapi(
     const uploadedObject = await c.env.MEDIA_BUCKET?.head(body.sourceObjectKey);
     if (!uploadedObject) {
       return c.json(
-        { message: "Uploaded project track was not found in storage." },
+        { message: "We couldn't find this track file. Upload it again." },
         HttpStatusCodes.NOT_FOUND
       );
+    }
+
+    if (project.projectType === "ep") {
+      const existingDurations = await getProjectTrackDurationsMs(db, projectId),
+        epLimitMessage = getProjectEpLimitMessage({
+          durationsMs: [...existingDurations, body.durationMs ?? null],
+          projectType: "ep",
+        });
+      if (epLimitMessage) {
+        return c.json({ message: epLimitMessage }, HttpStatusCodes.BAD_REQUEST);
+      }
     }
 
     const trackId = crypto.randomUUID(),
@@ -2143,6 +2220,7 @@ app.openapi(
       ownerUserId: user.id,
       productionStatus: "demo",
       releaseStrategy: "private",
+      samplesCleared: body.samplesCleared ?? false,
       slug: uniqueSlug(body.title),
       title: body.title,
     });
@@ -2151,6 +2229,7 @@ app.openapi(
     await db.insert(trackAssets).values({
       assetKind: "master",
       bucketName: getUploadBucketName(),
+      durationMs: body.durationMs ?? null,
       id: masterAssetId,
       isCurrent: true,
       mimeType: "audio/*",
@@ -2288,7 +2367,7 @@ app.openapi(
         await db
           .update(trackStemJobs)
           .set({
-            error: { message: "Workflow binding unavailable." },
+            error: { message: "Lyrics and stems aren't available right now." },
             status: "failed",
           })
           .where(eq(trackStemJobs.inputAssetId, masterAssetId));
@@ -2298,7 +2377,9 @@ app.openapi(
       await db
         .update(trackStemJobs)
         .set({
-          error: { message: "Workflow launch failed." },
+          error: {
+            message: "Lyrics and stems couldn't start. Try again later.",
+          },
           status: "failed",
         })
         .where(eq(trackStemJobs.inputAssetId, masterAssetId));
@@ -2448,7 +2529,7 @@ app.openapi(
       return c.json(
         {
           message:
-            "One or more selected uploads is unavailable or does not have an uploaded master.",
+            "One or more of the tracks you chose isn't available or doesn't have an uploaded audio file.",
         },
         HttpStatusCodes.BAD_REQUEST
       );

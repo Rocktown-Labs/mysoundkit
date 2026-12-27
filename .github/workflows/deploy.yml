@@ -321,6 +321,12 @@ jobs:
       - name: Enforce isolated preview identity before resource changes
         run: node scripts/deployment-preflight.mjs --stage pr-${{ github.event.pull_request.number }} --mode enforce --check-database
 
+      # Apply reviewed additive schema changes only to the verified staging DB.
+      - name: Apply isolated preview schema
+        run: node scripts/staging-schema-migrate.mjs --stage pr-${{ github.event.pull_request.number }}
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+
       - name: Deploy preview through Alchemy
         working-directory: packages/infra
         run: |

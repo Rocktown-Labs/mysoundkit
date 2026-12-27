@@ -1,13 +1,5 @@
-import { NativePlaceholderScreen } from "@/components/native-placeholder-screen";
+import { AdsScreen } from "@/components/ads/ads-screen";
 
-export default function CareerAdsScreen() {
-  return (
-    <NativePlaceholderScreen
-      description="Plan campaigns, manage your wallet, and reach your audience."
-      route="/dashboard/career/ads"
-      section="Dashboard"
-      sectionHref="/dashboard"
-      title="Ads"
-    />
-  );
+export default function DashboardAdsScreen() {
+  return <AdsScreen />;
 }

@@ -50,6 +50,10 @@ import {
   resolveTrackPlaybackAccess,
 } from "@/lib/content-access";
 import {
+  resolveCollaboratorAssignments,
+  resolveTrackOwnerCollaboratorAssignments,
+} from "@/lib/creator-credits";
+import {
   buildTrackDetail,
   buildTrackSummaries,
   buildTrackSummary,
@@ -128,10 +132,9 @@ import { logError, logInfo } from "@/middleware/structured-logging";
 import { isAllowedUploadKeyForAssetKind } from "@/routes/uploads";
 
 const TRACK_RECOVERY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000,
-  DEFAULT_SELF_CREDIT_SPLIT_BPS = 5000,
   app = new OpenAPIHono<AppEnv>(),
   databaseUnavailableMessage = {
-    message: "Database is not configured.",
+    message: "SoundKit isn't available right now. Please try again.",
   },
   formatDuration = (durationMs: number | null) => {
     if (!durationMs) {
@@ -564,7 +567,9 @@ const TRACK_RECOVERY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000,
       await db
         .update(trackStemJobs)
         .set({
-          error: { message: "Workflow launch failed." },
+          error: {
+            message: "Lyrics and stems couldn't start. Try again later.",
+          },
           status: "failed",
         })
         .where(eq(trackStemJobs.inputAssetId, masterAsset.id));
@@ -578,7 +583,7 @@ const TRACK_RECOVERY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000,
       await db
         .update(trackStemJobs)
         .set({
-          error: { message: "Workflow binding unavailable." },
+          error: { message: "Lyrics and stems aren't available right now." },
           status: "failed",
         })
         .where(eq(trackStemJobs.inputAssetId, masterAsset.id));
@@ -1113,7 +1118,10 @@ app.openapi(
     }
 
     if (!isDatabaseConfigured()) {
-      return c.json({ message: "Database is not configured." }, 404);
+      return c.json(
+        { message: "SoundKit isn't available right now. Please try again." },
+        404
+      );
     }
 
     const { trackId } = c.req.valid("param"),
@@ -1171,6 +1179,10 @@ app.openapi(
       body: jsonContentRequired(createTrackBodySchema, "Track create payload"),
     },
     responses: {
+      [HttpStatusCodes.BAD_REQUEST]: jsonContent(
+        messageResponseSchema,
+        "Track payload is invalid"
+      ),
       [HttpStatusCodes.CREATED]: jsonContent(
         trackSummarySchema,
         "Track created"
@@ -1269,6 +1281,17 @@ app.openapi(
       }
 
       if (body.isForSale) {
+        if (!body.samplesCleared) {
+          return c.json(
+            {
+              code: "samples_not_cleared" as const,
+              message:
+                "This track can't be sold until you confirm every sample is cleared.",
+            },
+            HttpStatusCodes.BAD_REQUEST
+          );
+        }
+
         const sellerEnabled = await isSellerEnabled({
           organizationId,
           userId: user.id,
@@ -1290,7 +1313,7 @@ app.openapi(
               code: "setup_required" as const,
               message:
                 accountLink.accountLinkUrl ??
-                "Stripe Connect onboarding is required before publishing tracks for sale.",
+                "Set up payouts before you can sell tracks.",
             },
             HttpStatusCodes.FORBIDDEN
           );
@@ -1395,6 +1418,7 @@ app.openapi(
               purchaseMode: body.purchaseMode,
               releaseAt: body.releaseAt ? new Date(body.releaseAt) : null,
               releaseStrategy: body.releaseStrategy,
+              samplesCleared: body.samplesCleared ?? false,
               slug: uniqueSlug(body.title),
               title: body.title,
               updatedAt: now,
@@ -1415,105 +1439,70 @@ app.openapi(
         );
       }
 
-      if (body.collaborators.length > 0) {
-        const collaboratorRows = body.collaborators.flatMap((collaborator) => {
-          const baseRow = {
-              // Added collaborators get shared read-only access; owners can
-              // grant edit/upload from the track dashboard later.
-              canDelete: false,
-              canEdit: false,
-              canUpload: false,
-              collaboratorRole: collaborator.role,
-              collaboratorUserId: collaborator.userId ?? null,
-              createdAt: now,
-              creditSplitBps: collaborator.splitBps ?? null,
-              id: crypto.randomUUID(),
-              invitationStatus: collaborator.userId
-                ? ("accepted" as const)
-                : ("pending" as const),
-              inviteEmail: collaborator.inviteEmail ?? null,
-              invitedByUserId: user.id,
-              trackId,
-            },
-            rows = [baseRow];
+      const collaboratorAssignments = resolveCollaboratorAssignments(
+          body.collaborators,
+          { email: user.email, name: user.name, userId: user.id },
+          { defaultAlsoCreditAsWriter: body.collaborators.length === 0 }
+        ),
+        // Added collaborators get shared read-only access; owners can
+        // grant edit/upload from the track dashboard later.
+        collaboratorRows = collaboratorAssignments.map((collaborator) => ({
+          canDelete: false,
+          canEdit: false,
+          canUpload: false,
+          collaboratorRole: collaborator.role,
+          collaboratorUserId: collaborator.userId,
+          createdAt: now,
+          creditSplitBps: collaborator.splitBps,
+          id: crypto.randomUUID(),
+          invitationStatus: collaborator.userId
+            ? ("accepted" as const)
+            : ("pending" as const),
+          inviteEmail: collaborator.inviteEmail,
+          invitedByUserId: user.id,
+          trackId,
+        }));
 
-          // Featured artists and producers commonly receive a writer credit
-          // too; persist it as its own songwriter row so credits group cleanly.
-          if (
-            collaborator.alsoCreditAsWriter &&
-            collaborator.role !== "songwriter"
-          ) {
-            rows.push({
-              ...baseRow,
-              collaboratorRole: "songwriter" as const,
-              id: crypto.randomUUID(),
-            });
+      await withRetry("insert track collaborators", () =>
+        db.insert(trackCollaborators).values(collaboratorRows)
+      );
+      for (const collaborator of collaboratorRows) {
+        if (collaborator.collaboratorUserId) {
+          // Auto-credited creator rows must not notify the uploader.
+          if (collaborator.collaboratorUserId === user.id) {
+            continue;
           }
-
-          return rows;
-        });
-
-        await withRetry("insert track collaborators", () =>
-          db.insert(trackCollaborators).values(collaboratorRows)
-        );
-        for (const collaborator of collaboratorRows) {
-          if (collaborator.collaboratorUserId) {
-            await notify(
-              {
-                actorUserId: user.id,
-                data: {
-                  actionPath: `/dashboard/tracks/${trackId}`,
-                  actorName: user.name ?? "Someone",
-                  workTitle: body.title,
-                  workType: "track",
-                },
-                entity: { id: trackId, type: "track" },
-                eventId: collaborator.id,
-                recipientUserId: collaborator.collaboratorUserId,
-                type: "collaboration.invited",
+          await notify(
+            {
+              actorUserId: user.id,
+              data: {
+                actionPath: `/dashboard/tracks/${trackId}`,
+                actorName: user.name ?? "Someone",
+                workTitle: body.title,
+                workType: "track",
               },
-              { emailQueue: c.env.EMAIL_DELIVERY_QUEUE }
-            );
-          } else if (
-            collaborator.inviteEmail &&
-            collaborator.inviteEmail.toLowerCase() !==
-              (user.email ?? "").toLowerCase()
-          ) {
-            await notifyCollaboratorInviteEmail({
-              actionPath: `/dashboard/tracks/${trackId}`,
-              inviteEmail: collaborator.inviteEmail,
-              inviteId: collaborator.id,
-              inviterName: user.name ?? "Someone",
-              queue: c.env.EMAIL_DELIVERY_QUEUE,
-              workTitle: body.title,
-              workType: "track",
-            });
-          }
+              entity: { id: trackId, type: "track" },
+              eventId: collaborator.id,
+              recipientUserId: collaborator.collaboratorUserId,
+              type: "collaboration.invited",
+            },
+            { emailQueue: c.env.EMAIL_DELIVERY_QUEUE }
+          );
+        } else if (
+          collaborator.inviteEmail &&
+          collaborator.inviteEmail.toLowerCase() !==
+            (user.email ?? "").toLowerCase()
+        ) {
+          await notifyCollaboratorInviteEmail({
+            actionPath: `/dashboard/tracks/${trackId}`,
+            inviteEmail: collaborator.inviteEmail,
+            inviteId: collaborator.id,
+            inviterName: user.name ?? "Someone",
+            queue: c.env.EMAIL_DELIVERY_QUEUE,
+            workTitle: body.title,
+            workType: "track",
+          });
         }
-      } else {
-        // No explicit collaborators: credit the uploader as the track's
-        // artist and songwriter with an even 50/50 split. These rows are
-        // internal defaults, so no invitations or notifications are sent.
-        const defaultCollaboratorRows = (["artist", "songwriter"] as const).map(
-          (role) => ({
-            canDelete: false,
-            canEdit: false,
-            canUpload: false,
-            collaboratorRole: role,
-            collaboratorUserId: user.id,
-            createdAt: now,
-            creditSplitBps: DEFAULT_SELF_CREDIT_SPLIT_BPS,
-            id: crypto.randomUUID(),
-            invitationStatus: "accepted" as const,
-            inviteEmail: null,
-            invitedByUserId: user.id,
-            trackId,
-          })
-        );
-
-        await withRetry("insert default track collaborators", () =>
-          db.insert(trackCollaborators).values(defaultCollaboratorRows)
-        );
       }
 
       if (!track) {
@@ -1532,7 +1521,7 @@ app.openapi(
           message:
             error instanceof Error
               ? error.message
-              : "Failed to create track record.",
+              : "We couldn't create your track. Please try again.",
         },
         HttpStatusCodes.INTERNAL_SERVER_ERROR
       );
@@ -1551,6 +1540,10 @@ app.openapi(
       }),
     },
     responses: {
+      [HttpStatusCodes.BAD_REQUEST]: jsonContent(
+        messageResponseSchema,
+        "Track payload is invalid"
+      ),
       [HttpStatusCodes.OK]: jsonContent(
         trackDashboardDetailSchema,
         "Track updated"
@@ -1586,7 +1579,7 @@ app.openapi(
 
     if (!isDatabaseConfigured()) {
       return c.json(
-        { message: "Database is not configured." },
+        { message: "SoundKit isn't available right now. Please try again." },
         HttpStatusCodes.NOT_FOUND
       );
     }
@@ -1667,11 +1660,26 @@ app.openapi(
           {
             code: "MEDIA_NOT_READY",
             message:
-              "SoundKit is still preparing the streaming version. Retry processing before releasing this track.",
+              "This track is still getting ready to play. Try again in a moment to release it.",
           },
           HttpStatusCodes.CONFLICT
         );
       }
+    }
+
+    const nextSamplesCleared =
+        body.samplesCleared ?? existingTrack.samplesCleared,
+      nextIsForSale = body.isForSale ?? existingTrack.isForSale;
+
+    if (nextIsForSale && !nextSamplesCleared) {
+      return c.json(
+        {
+          code: "samples_not_cleared" as const,
+          message:
+            "This track can't be sold until you confirm every sample is cleared.",
+        },
+        HttpStatusCodes.BAD_REQUEST
+      );
     }
 
     if (body.isForSale === true) {
@@ -1684,8 +1692,7 @@ app.openapi(
         return c.json(
           {
             code: "setup_required" as const,
-            message:
-              "Stripe Connect onboarding is required before selling this track.",
+            message: "Set up payouts before you can sell this track.",
           },
           HttpStatusCodes.FORBIDDEN
         );
@@ -1733,6 +1740,7 @@ app.openapi(
           body.isPublic === true && existingTrack.releaseStrategy === "private"
             ? "publish_when_ready"
             : body.releaseStrategy,
+        samplesCleared: body.samplesCleared,
         streamingLinks: body.streamingLinks,
         title: body.title,
         updatedAt: new Date(),
@@ -1745,43 +1753,28 @@ app.openapi(
     }
 
     // Replace the collaborator credits when the payload carries an explicit
-    // collaborators array (including an empty one, which clears credits).
+    // collaborators array. The creator stays auto-credited as a Performer.
     if (body.collaborators !== undefined) {
       const replacedAt = new Date(),
-        collaboratorRows = body.collaborators.flatMap((collaborator) => {
-          const baseRow = {
-              canDelete: false,
-              canEdit: false,
-              canUpload: false,
-              collaboratorRole: collaborator.role,
-              collaboratorUserId: collaborator.userId ?? null,
-              createdAt: replacedAt,
-              creditSplitBps: collaborator.splitBps ?? null,
-              id: crypto.randomUUID(),
-              invitationStatus: collaborator.userId
-                ? ("accepted" as const)
-                : ("pending" as const),
-              inviteEmail: collaborator.inviteEmail ?? null,
-              invitedByUserId: user.id,
-              trackId,
-            },
-            rows = [baseRow];
-
-          // Featured artists and producers commonly receive a writer credit
-          // too; persist it as its own songwriter row so credits group cleanly.
-          if (
-            collaborator.alsoCreditAsWriter &&
-            collaborator.role !== "songwriter"
-          ) {
-            rows.push({
-              ...baseRow,
-              collaboratorRole: "songwriter" as const,
-              id: crypto.randomUUID(),
-            });
-          }
-
-          return rows;
-        });
+        collaboratorRows = resolveTrackOwnerCollaboratorAssignments(
+          body.collaborators,
+          existingTrack.ownerUserId
+        ).map((collaborator) => ({
+          canDelete: false,
+          canEdit: false,
+          canUpload: false,
+          collaboratorRole: collaborator.role,
+          collaboratorUserId: collaborator.userId,
+          createdAt: replacedAt,
+          creditSplitBps: collaborator.splitBps,
+          id: crypto.randomUUID(),
+          invitationStatus: collaborator.userId
+            ? ("accepted" as const)
+            : ("pending" as const),
+          inviteEmail: collaborator.inviteEmail,
+          invitedByUserId: user.id,
+          trackId,
+        }));
 
       await withRetry("replace track collaborators", () =>
         db.transaction(async (transaction) => {
@@ -2098,7 +2091,7 @@ app.openapi(
       return c.json(
         {
           message:
-            "Object key does not belong to the allowed upload route for this asset.",
+            "We couldn't accept this upload for this track. Please upload the file again.",
         },
         HttpStatusCodes.BAD_REQUEST
       );
@@ -2113,7 +2106,7 @@ app.openapi(
         return c.json(
           {
             message:
-              "Storage object not found in bucket. Upload must complete before registering asset.",
+              "Your upload hasn't finished yet. Wait for it to complete, then try again.",
           },
           HttpStatusCodes.BAD_REQUEST
         );
@@ -2121,7 +2114,7 @@ app.openapi(
       if (body.assetKind === "master" && r2Object.size === 0) {
         return c.json(
           {
-            message: "Uploaded master audio file is empty.",
+            message: "Your audio file is empty. Choose a different file.",
           },
           HttpStatusCodes.BAD_REQUEST
         );
@@ -2144,7 +2137,10 @@ app.openapi(
       );
     if (objectOwner && objectOwner.trackId !== trackId) {
       return c.json(
-        { message: "Storage object is already registered to another track." },
+        {
+          message:
+            "This file is already used on another track. Choose a different file.",
+        },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -2292,7 +2288,10 @@ app.openapi(
     }
     if (!isDatabaseConfigured()) {
       return c.json(
-        { message: "Database is required before finalizing track media." },
+        {
+          message:
+            "SoundKit can't finish your upload right now. Please try again.",
+        },
         HttpStatusCodes.NOT_FOUND
       );
     }
@@ -2321,13 +2320,13 @@ app.openapi(
       coverUpload = assets.find((asset) => asset.assetKind === "cover_art");
     if (masterUploads.length !== 1) {
       return c.json(
-        { message: "Select exactly one master audio file before continuing." },
+        { message: "Choose one audio file to continue." },
         HttpStatusCodes.BAD_REQUEST
       );
     }
     if (settlement.requireCoverArt && !coverUpload) {
       return c.json(
-        { message: "Cover art is required before this track can be released." },
+        { message: "Add cover art before you release this track." },
         HttpStatusCodes.BAD_REQUEST
       );
     }
@@ -2352,7 +2351,10 @@ app.openapi(
         })
       ) {
         return c.json(
-          { message: "An uploaded file is not authorized for this track." },
+          {
+            message:
+              "One of your files can't be used on this track. Upload it again.",
+          },
           HttpStatusCodes.BAD_REQUEST
         );
       }
@@ -2365,7 +2367,7 @@ app.openapi(
         return c.json(
           {
             message:
-              "An uploaded file could not be verified. Retry finalization without uploading it again.",
+              "We couldn't verify one of your uploaded files. Try again without re-uploading it.",
           },
           HttpStatusCodes.BAD_REQUEST
         );
@@ -2375,7 +2377,10 @@ app.openapi(
         storedObject.size !== asset.sizeBytes
       ) {
         return c.json(
-          { message: "An uploaded file did not match its expected size." },
+          {
+            message:
+              "One of your uploaded files didn't finish correctly. Upload it again.",
+          },
           HttpStatusCodes.BAD_REQUEST
         );
       }
@@ -2392,7 +2397,10 @@ app.openapi(
         .limit(1);
       if (objectOwner && objectOwner.trackId !== trackId) {
         return c.json(
-          { message: "An uploaded file is already attached to another track." },
+          {
+            message:
+              "One of your files is already used on another track. Choose a different file.",
+          },
           HttpStatusCodes.BAD_REQUEST
         );
       }
@@ -2601,7 +2609,10 @@ app.openapi(
 
     if (!isDatabaseConfigured()) {
       return c.json(
-        { message: "Database is required before settling track media." },
+        {
+          message:
+            "SoundKit can't finish setting up this track right now. Please try again.",
+        },
         HttpStatusCodes.NOT_FOUND
       );
     }
@@ -2654,7 +2665,7 @@ app.openapi(
         {
           code: "MASTER_UPLOAD_PENDING",
           message:
-            "Master audio must finish uploading before this track can be settled.",
+            "Wait for your audio file to finish uploading before you continue.",
         },
         HttpStatusCodes.BAD_REQUEST
       );
@@ -2664,7 +2675,7 @@ app.openapi(
       return c.json(
         {
           message:
-            "Cover art must finish uploading before this track can go live.",
+            "Wait for your cover art to finish uploading before this track can go live.",
         },
         HttpStatusCodes.BAD_REQUEST
       );
@@ -3005,7 +3016,10 @@ app.openapi(
     }
 
     if (!isDatabaseConfigured()) {
-      return c.json({ message: "Database is not configured." }, 404);
+      return c.json(
+        { message: "SoundKit isn't available right now. Please try again." },
+        404
+      );
     }
 
     const { trackId } = c.req.valid("param"),
@@ -3134,7 +3148,10 @@ app.openapi(
     }
 
     if (!isDatabaseConfigured()) {
-      return c.json({ message: "Database is not configured." }, 404);
+      return c.json(
+        { message: "SoundKit isn't available right now. Please try again." },
+        404
+      );
     }
 
     const { lyricsId, trackId } = c.req.valid("param"),
@@ -3971,7 +3988,9 @@ app.openapi(
         priceCents: row.priceCents,
       }),
       credits = {
-        artists: creditRows.filter((entry) => entry.role === "artist"),
+        artists: creditRows.filter((entry) =>
+          ["artist", "performer", "featured_artist"].includes(entry.role)
+        ),
         engineers: creditRows.filter((entry) => entry.role === "engineer"),
         producers: creditRows.filter((entry) => entry.role === "producer"),
         vocalists: creditRows.filter((entry) => entry.role === "vocalist"),

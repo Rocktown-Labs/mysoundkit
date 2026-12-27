@@ -36,9 +36,22 @@ complete.
 ## Intentional differences
 
 - Admin, pricing/checkout marketing, and project editing remain web-only.
-- High-bandwidth creator uploads have native placeholder routes for navigation
-  preview, but the production upload flow remains web-only until native media
-  handling is implemented.
+- Track uploads are native: `/dashboard/music/tracks/new` (and the legacy
+  `/dashboard/tracks/new`) run the New Track flow through the shared
+  `POST /v1/uploads/*` Better Upload routes and `POST /v1/tracks` /
+  `POST /v1/tracks/{trackId}/finalize-upload`. Uploads use the same session
+  transport; they are an explicit transport exception in `lib/track-upload.ts`.
+  Other high-bandwidth creator uploads (video editors) remain web-only.
+- Projects are native: `/dashboard/music/projects/new` (and the legacy
+  `/dashboard/projects/new`) run the New Project flow. It mirrors web's four
+  collapsible steps (Project Details, Tracklist, Release Plan, Credits & Rights)
+  with the shared `StepAccordion` and `CreditsEditor`, creates the project via
+  `POST /v1/projects/`, uploads cover art through `POST /v1/uploads/media`, and
+  uploads each new track through `POST /v1/uploads/track-source` followed by
+  `POST /v1/tracks/{trackId}/finalize-upload` before settling the project with
+  `PATCH /v1/projects/{projectId}`. When a listed project's tracks are still
+  processing, artwork and metadata are saved without the release request so the
+  project publishes automatically once every track is playable.
 - Responsive mobile web navigation is not the Expo tab bar. It continues to use
   TanStack Router and the web navigation components.
 - Explore is the native default tab, whereas authenticated web creators may land

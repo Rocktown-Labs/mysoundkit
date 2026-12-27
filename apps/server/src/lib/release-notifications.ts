@@ -14,6 +14,7 @@ import {
   videoPreSaves,
   videos,
 } from "@soundkit/db/schema/app";
+import { PROJECT_MIN_TRACK_COUNT } from "@soundkit/env/release-rules";
 import { and, eq, inArray, isNotNull, isNull, lte } from "drizzle-orm";
 
 import type { EmailDeliveryQueueMessage } from "@/lib/email-delivery";
@@ -23,13 +24,6 @@ import {
   notifyTrackLive,
   notifyTrackMediaReady,
 } from "@/lib/track-notifications";
-
-const PROJECT_MIN_TRACK_COUNT = {
-  album: 2,
-  ep: 2,
-  mixtape: 2,
-  single: 1,
-} as const;
 
 export interface ProjectReleaseReadiness {
   isReady: boolean;
@@ -46,7 +40,7 @@ export const getProjectReleaseReadiness = async ({
   if (!isDatabaseConfigured()) {
     return {
       isReady: false,
-      missing: ["Database is not configured."],
+      missing: ["SoundKit isn't available right now."],
       projectId,
       trackIds: [],
     };
@@ -128,18 +122,18 @@ export const getProjectReleaseReadiness = async ({
 
   const missing = [];
   if (coverAsset.length === 0) {
-    missing.push("Cover artwork is required.");
+    missing.push("Add cover art.");
   }
   if (trackIds.length < PROJECT_MIN_TRACK_COUNT[project.projectType]) {
     missing.push(
-      `${project.projectType === "single" ? "A single needs" : "This project needs"} at least ${PROJECT_MIN_TRACK_COUNT[project.projectType]} final master${PROJECT_MIN_TRACK_COUNT[project.projectType] === 1 ? "" : "s"}.`
+      `${project.projectType === "single" ? "A single needs" : "This project needs"} at least ${PROJECT_MIN_TRACK_COUNT[project.projectType]} track${PROJECT_MIN_TRACK_COUNT[project.projectType] === 1 ? "" : "s"}.`
     );
   }
   if (trackIds.some((trackId) => !hasMasterByTrack.get(trackId))) {
-    missing.push("Every project track needs a final master.");
+    missing.push("Every track needs an uploaded audio file.");
   }
   if (trackIds.some((trackId) => !hasReadyStreamingByTrack.get(trackId))) {
-    missing.push("Every final master needs a ready streaming version.");
+    missing.push("Every track needs to be ready to play.");
   }
 
   return { isReady: missing.length === 0, missing, projectId, trackIds };

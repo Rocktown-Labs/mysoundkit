@@ -33,6 +33,13 @@ overrides:
   fast-xml-parser: ^5.11.1
   hono: ^4.13.7
   next: ^16.3.3
+  "@distilled.cloud/acme": 1.0.0-rc.23
+  "@distilled.cloud/aws": 1.0.0-rc.23
+  "@distilled.cloud/aws4signer": 1.0.0-rc.23
+  "@distilled.cloud/cloudflare": 1.0.0-rc.23
+  "@distilled.cloud/core": 1.0.0-rc.23
+  "@distilled.cloud/iceberg": 1.0.0-rc.23
+  "@distilled.cloud/s3": 1.0.0-rc.23
   vitest: ^4.1.11
   # Expo SDK 57 transitives: pnpm satisfied expo@57/expo-router@57 peer specs
   # with stale SDK 55 resolutions left in the lockfile by the upgrade (#392).
@@ -47,9 +54,10 @@ catalog:
   "@cloudflare/workers-types": ^4.20251213.0
   better-auth: 1.7.4
   ai: ^6.0.3
-  alchemy: 2.0.0-beta.79
-  effect: 4.0.0-rc.117
-  "@effect/platform-node": 4.0.0-rc.117
+  alchemy: 2.0.0-beta.88
+  "@alchemy.run/cloudflare": 2.0.0-beta.88
+  effect: 4.2.2
+  "@effect/platform-node": 4.2.2
   wrangler: ^4.77.0
   lucide-react: ^0.546.0
   next-themes: ^0.4.6
@@ -64,5 +72,4 @@ minimumReleaseAgeExclude:
   - electron@44.1.1
 
 patchedDependencies:
-  "@distilled.cloud/cloudflare@1.0.0-rc.12": patches/@distilled.cloud__cloudflare@1.0.0-rc.12.patch
-  "alchemy@2.0.0-beta.79": patches/alchemy.patch
+  '@alchemy.run/cloudflare': patches/@alchemy.run__cloudflare.patch

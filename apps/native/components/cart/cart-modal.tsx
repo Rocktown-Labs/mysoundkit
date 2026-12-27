@@ -284,7 +284,7 @@ export function CartModal() {
               </View>
 
               <Pressable
-                accessibilityLabel="Checkout with Stripe"
+                accessibilityLabel="Secure checkout"
                 accessibilityRole="button"
                 disabled={isCheckingOut}
                 onPress={startCheckout}
@@ -299,9 +299,7 @@ export function CartModal() {
                 ) : (
                   <>
                     <Ionicons color="#000000" name="lock-closed" size={16} />
-                    <Text style={styles.checkoutBtnText}>
-                      Checkout with Stripe
-                    </Text>
+                    <Text style={styles.checkoutBtnText}>Secure Checkout</Text>
                   </>
                 )}
               </Pressable>

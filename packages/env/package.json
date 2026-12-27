@@ -7,6 +7,7 @@
     "./server": "./src/server.ts",
     "./web": "./src/web.ts",
     "./native": "./src/native.ts",
+    "./release-rules": "./src/release-rules.ts",
     "./session-scope": "./src/session-scope.ts"
   },
   "dependencies": {
@@ -15,6 +16,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
     "@soundkit/config": "workspace:*",
     "@soundkit/infra": "workspace:*",
     "@types/node": "catalog:",

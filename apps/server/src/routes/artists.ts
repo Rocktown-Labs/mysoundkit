@@ -76,7 +76,8 @@ const app = new OpenAPIHono<AppEnv>(),
     city: string | null;
     state: string | null;
   }) => [city, state].filter(Boolean).join(", "),
-  performingRoles: ("artist" | "vocalist")[] = ["artist", "vocalist"],
+  performingRoles: ("artist" | "featured_artist" | "performer" | "vocalist")[] =
+    ["artist", "performer", "featured_artist", "vocalist"],
   creativeCreditRoles: ("engineer" | "producer" | "songwriter")[] = [
     "engineer",
     "producer",
@@ -348,7 +349,7 @@ const encodeArtistCursor = (cursor: {
     return btoa(binary)
       .replaceAll("+", "-")
       .replaceAll("/", "_")
-      .replace(/=+$/u, "");
+      .replace(/[=]+$/u, "");
   },
   decodeArtistCursor = (value: string) => {
     try {

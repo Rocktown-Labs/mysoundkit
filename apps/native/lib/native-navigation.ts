@@ -268,25 +268,25 @@ export const DASHBOARD_MENU_SECTIONS = [
 export const DASHBOARD_CREATE_ITEMS = [
   {
     description: "Upload a song and its cover artwork",
-    href: "/dashboard/tracks/new",
+    href: "/dashboard/music/tracks/new",
     icon: "musical-notes-outline",
     label: "New Track",
   },
   {
     description: "Create an album, EP, or mixtape",
-    href: "/dashboard/projects/new",
+    href: "/dashboard/music/projects/new",
     icon: "albums-outline",
     label: "New Project",
   },
   {
     description: "Publish a music video",
-    href: "/dashboard/videos/new",
+    href: "/dashboard/music/videos/new",
     icon: "videocam-outline",
     label: "New Video",
   },
   {
     description: "Start an open verse listing",
-    href: "/dashboard/open-verses/new",
+    href: "/dashboard/music/open-verses/new",
     icon: "mic-outline",
     label: "New Open Verse",
   },

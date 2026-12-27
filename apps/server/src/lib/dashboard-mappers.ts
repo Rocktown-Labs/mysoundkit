@@ -26,10 +26,10 @@ import {
   publicAssetUrl,
   publicProjectAssetUrl,
 } from "@/lib/asset-urls";
-import { calculatePhysicalPricing } from "@/lib/physical-pricing";
 import { getDatabaseSchemaCapabilities } from "@/lib/database-schema-capabilities";
 import type { SoundKitDatabase } from "@/lib/database-schema-capabilities";
 import { canonicalGenreName } from "@/lib/genre-catalog";
+import { calculatePhysicalPricing } from "@/lib/physical-pricing";
 import { regionSlugFromUser } from "@/lib/public-explore";
 import { withRetry } from "@/lib/retry";
 import {
@@ -393,6 +393,10 @@ export const mapTrackSummary = ({
     downloadsRequireFirstPlay: row.downloadsRequireFirstPlay,
     downloadsRequirePurchase: row.downloadsRequirePurchase,
     duration: formatDuration(resolvedDurationMs),
+    durationMs:
+      typeof resolvedDurationMs === "number" && resolvedDurationMs > 0
+        ? resolvedDurationMs
+        : null,
     exclusiveUntil: row.exclusiveUntil?.toISOString() ?? null,
     fileAvailability: fileAvailabilityFromAssets(assets),
     genre: genre ? canonicalGenreName(genre) : "Uncategorized",
@@ -434,6 +438,7 @@ export const mapTrackSummary = ({
           ? row.releaseAt
           : null,
     releaseStrategy: row.releaseStrategy,
+    samplesCleared: row.samplesCleared,
     slug: row.slug,
     streamingLinks: row.streamingLinks,
     title: row.title,
@@ -925,7 +930,9 @@ export const buildProjectDetail = async (
         manufacturingCostCents = pricing.unitManufacturingBaseCents;
         platformFeeCents = pricing.platformCutCents;
       } catch {
-        const fee = Math.round((r.retailPriceCents * r.platformFeeBps) / 10_000);
+        const fee = Math.round(
+          (r.retailPriceCents * r.platformFeeBps) / 10_000
+        );
         platformFeeCents = fee;
         artistPayoutCents = Math.max(
           0,
