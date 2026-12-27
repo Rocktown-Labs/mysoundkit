@@ -1,7 +1,7 @@
 /* eslint-disable sort-vars, one-var, unicorn/no-array-method-this-argument */
 import { createHash } from "node:crypto";
 
-import * as Cloudflare from "alchemy/Cloudflare";
+import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Output from "alchemy/Output";
 import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import { Stage } from "alchemy/Stage";
