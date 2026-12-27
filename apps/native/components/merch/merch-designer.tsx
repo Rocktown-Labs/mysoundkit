@@ -270,8 +270,8 @@ function MerchDesignerModalView({
         ),
       [activeColorKeys, available, variantIds]
     ),
-    colorSummary = merchSelectionSummary(colorGroups, "color", "colors"),
-    sizeSummary = merchSelectionSummary(sizeGroups, "size", "sizes"),
+    colorSummary = merchSelectionSummary(colorGroups, "colors"),
+    sizeSummary = merchSelectionSummary(sizeGroups, "sizes"),
     minCents = Math.max(
       MIN_MERCH_PRICE_CENTS,
       product?.retailMinCents ?? MIN_MERCH_PRICE_CENTS
@@ -1181,7 +1181,6 @@ function MerchDesignerModalView({
           <VariantPickerSheet
             items={colorGroups.map((group) => ({
               colorCode: group.colorCode,
-              countLabel: `${group.selectedCount}/${group.variants.length}`,
               key: group.color,
               label: group.color,
               state: group.state,
@@ -1199,7 +1198,6 @@ function MerchDesignerModalView({
         ) : openSheet === "sizes" ? (
           <VariantPickerSheet
             items={sizeGroups.map((group) => ({
-              countLabel: `${group.selectedCount}/${group.variants.length}`,
               key: group.size,
               label: group.size,
               state: group.state,
@@ -1222,7 +1220,6 @@ function MerchDesignerModalView({
 
 interface VariantSheetItem {
   readonly colorCode?: null | string;
-  readonly countLabel: string;
   readonly key: string;
   readonly label: string;
   readonly state: MerchColorGroupState;
@@ -1449,11 +1446,6 @@ function VariantPickerSheet({
                     >
                       {item.label}
                     </Text>
-                    <Text
-                      style={[styles.colorCount, { color: theme.mutedText }]}
-                    >
-                      {item.countLabel}
-                    </Text>
                   </Pressable>
                 );
               })
@@ -1498,7 +1490,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 38,
   },
-  colorCount: { fontSize: 11.5, fontWeight: "600" },
   designRoot: { gap: 18 },
   fieldBlock: { gap: 8 },
   fileCard: {

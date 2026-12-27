@@ -601,22 +601,18 @@ export const setMerchSizeIncluded = <T extends MerchVariantLike>(
 
 export const merchSelectionSummary = (
   groups: readonly { readonly state: MerchColorGroupState }[],
-  singular: string,
   plural: string
 ): string => {
-  const selected = groups.filter((group) => group.state !== "none").length;
   if (groups.length === 0) {
     return `No ${plural} available`;
   }
-  if (selected === 0) {
+  if (groups.every((group) => group.state === "none")) {
     return `No ${plural} selected`;
   }
-  if (selected === groups.length) {
-    return groups.length === 1
-      ? `1 ${singular}`
-      : `All ${groups.length} ${plural}`;
+  if (groups.every((group) => group.state === "all")) {
+    return `All available ${plural} selected`;
   }
-  return `${selected} of ${groups.length} ${plural} selected`;
+  return `Some ${plural} selected`;
 };
 
 export const toggleMerchVariantSelection = (

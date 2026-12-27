@@ -526,24 +526,20 @@ describe("native merch protocol", () => {
       ["One size", "none", 0],
     ]);
 
-    expect(merchSelectionSummary(groups, "size", "sizes")).toBe(
-      "1 of 3 sizes selected"
-    );
+    expect(merchSelectionSummary(groups, "sizes")).toBe("Some sizes selected");
     const allSizeGroups = merchSizeGroups(available, ["v1", "v2", "v3", "v4"]),
       noSizeGroups = merchSizeGroups(available, []),
       singleSizeGroups = merchSizeGroups(available.slice(0, 1), ["v1"]);
-    expect(merchSelectionSummary(allSizeGroups, "size", "sizes")).toBe(
-      "All 3 sizes"
+    expect(merchSelectionSummary(allSizeGroups, "sizes")).toBe(
+      "All available sizes selected"
     );
-    expect(merchSelectionSummary(noSizeGroups, "size", "sizes")).toBe(
+    expect(merchSelectionSummary(noSizeGroups, "sizes")).toBe(
       "No sizes selected"
     );
-    expect(merchSelectionSummary(singleSizeGroups, "size", "sizes")).toBe(
-      "1 size"
+    expect(merchSelectionSummary(singleSizeGroups, "sizes")).toBe(
+      "All available sizes selected"
     );
-    expect(merchSelectionSummary([], "size", "sizes")).toBe(
-      "No sizes available"
-    );
+    expect(merchSelectionSummary([], "sizes")).toBe("No sizes available");
 
     const included = setMerchSizeIncluded(available, ["v3"], "v3", "M", true);
     expect(included.variantIds).toEqual(["v3", "v1"]);

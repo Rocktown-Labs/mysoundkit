@@ -29,6 +29,8 @@
 
 ### Fixed
 
+- Remove numeric selection totals from the Merch Studio color and size pickers; keep the available options and checkbox controls (#549).
+
 - Log uncaught API exceptions with the route and request ID at the global Hono error boundary so production failures retain diagnostic details while public responses remain generic (#568).
 
 - Align Cloudflare worker environment inference with the `@alchemy.run/cloudflare` package so server binding types stay available after the Alchemy v2 state-store upgrade (#565).
