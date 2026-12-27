@@ -8,6 +8,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import {
   ActivityIndicator,
+  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -15,6 +16,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { NAV_THEME } from "@/lib/constants";
 import { useColorScheme } from "@/lib/use-color-scheme";
@@ -387,6 +389,17 @@ export function formatPickerDate(value: Date): string {
   });
 }
 
+const mergeDatePart = (datePart: Date, timePart: Date): Date => {
+  const merged = new Date(datePart);
+  merged.setHours(
+    timePart.getHours(),
+    timePart.getMinutes(),
+    timePart.getSeconds(),
+    0
+  );
+  return merged;
+};
+
 export function DateField({
   label,
   minimumDate,
@@ -403,63 +416,160 @@ export function DateField({
   readonly value: Date;
 }) {
   const { isDark } = useCreationTheme(),
-    [androidOpen, setAndroidOpen] = useState(false);
+    insets = useSafeAreaInsets(),
+    [iosOpen, setIosOpen] = useState(false),
+    [iosDraft, setIosDraft] = useState(value),
+    [androidStep, setAndroidStep] = useState<"date" | "time" | null>(null),
+    [androidDraft, setAndroidDraft] = useState(value);
+
+  const openPicker = () => {
+    if (Platform.OS === "ios") {
+      setIosDraft(value);
+      setIosOpen(true);
+    } else {
+      setAndroidDraft(value);
+      setAndroidStep(mode === "time" ? "time" : "date");
+    }
+    void Haptics.selectionAsync();
+  };
+
+  const handleAndroidChange = (nextValue: Date) => {
+    if (mode !== "datetime") {
+      setAndroidStep(null);
+      onChange(nextValue);
+      return;
+    }
+    if (androidStep === "date") {
+      setAndroidDraft(mergeDatePart(nextValue, androidDraft));
+      setAndroidStep("time");
+      return;
+    }
+    setAndroidStep(null);
+    onChange(mergeDatePart(androidDraft, nextValue));
+  };
 
   return (
     <View style={styles.fieldBlock}>
       <FieldLabel theme={theme}>{label}</FieldLabel>
-      <View
-        style={[
+      <Pressable
+        accessibilityLabel={`${label}: ${formatPickerDate(value)}`}
+        accessibilityRole="button"
+        onPress={openPicker}
+        style={({ pressed }) => [
           styles.dateCard,
-          { backgroundColor: theme.muted, borderColor: theme.border },
+          {
+            backgroundColor: theme.muted,
+            borderColor: theme.border,
+            opacity: pressed ? 0.85 : 1,
+          },
         ]}
       >
-        {Platform.OS === "android" ? (
-          <Pressable
-            accessibilityLabel={`${label}: ${formatPickerDate(value)}`}
-            accessibilityRole="button"
-            onPress={() => setAndroidOpen(true)}
-            style={styles.dateRow}
-          >
-            <Text style={[styles.dateValue, { color: theme.text }]}>
-              {formatPickerDate(value)}
-            </Text>
-            <Ionicons
-              color={theme.mutedText}
-              name="calendar-outline"
-              size={18}
-            />
-          </Pressable>
-        ) : (
-          <View style={styles.dateRow}>
-            <Text style={[styles.dateValue, { color: theme.text }]}>
-              {formatPickerDate(value)}
-            </Text>
-            <DateTimePicker
-              accentColor={theme.primary}
-              display="compact"
-              minimumDate={minimumDate}
-              mode={mode}
-              onValueChange={(_event, nextValue) => {
-                onChange(nextValue);
-              }}
-              themeVariant={isDark ? "dark" : "light"}
-              value={value}
-            />
-          </View>
-        )}
-      </View>
-      {Platform.OS === "android" && androidOpen ? (
+        <Ionicons color={theme.mutedText} name="calendar-outline" size={18} />
+        <Text
+          numberOfLines={1}
+          style={[styles.dateValue, { color: theme.text }]}
+        >
+          {formatPickerDate(value)}
+        </Text>
+        <Ionicons color={theme.mutedText} name="chevron-down" size={18} />
+      </Pressable>
+
+      {Platform.OS === "android" && androidStep ? (
         <DateTimePicker
-          minimumDate={minimumDate}
-          mode={mode}
-          onDismiss={() => setAndroidOpen(false)}
+          minimumDate={androidStep === "date" ? minimumDate : undefined}
+          mode={androidStep}
+          onDismiss={() => setAndroidStep(null)}
           onValueChange={(_event, nextValue) => {
-            setAndroidOpen(false);
-            onChange(nextValue);
+            handleAndroidChange(nextValue);
           }}
-          value={value}
+          value={androidDraft}
         />
+      ) : null}
+
+      {Platform.OS === "ios" ? (
+        <Modal
+          animationType="fade"
+          onRequestClose={() => setIosOpen(false)}
+          statusBarTranslucent
+          transparent
+          visible={iosOpen}
+        >
+          <View style={styles.modalRoot}>
+            <Pressable
+              accessible={false}
+              onPress={() => setIosOpen(false)}
+              style={styles.modalBackdrop}
+            />
+            <View
+              style={[
+                styles.pickerSheet,
+                {
+                  backgroundColor: theme.card,
+                  borderColor: theme.border,
+                  paddingBottom: Math.max(16, insets.bottom + 8),
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.pickerHeader,
+                  { borderBottomColor: theme.border },
+                ]}
+              >
+                <Pressable
+                  accessibilityLabel="Cancel date selection"
+                  accessibilityRole="button"
+                  hitSlop={10}
+                  onPress={() => setIosOpen(false)}
+                  style={styles.pickerHeaderButton}
+                >
+                  <Text
+                    style={[
+                      styles.pickerHeaderText,
+                      { color: theme.mutedText },
+                    ]}
+                  >
+                    Cancel
+                  </Text>
+                </Pressable>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.pickerTitle, { color: theme.text }]}
+                >
+                  {label}
+                </Text>
+                <Pressable
+                  accessibilityLabel="Save date selection"
+                  accessibilityRole="button"
+                  hitSlop={10}
+                  onPress={() => {
+                    setIosOpen(false);
+                    onChange(iosDraft);
+                  }}
+                  style={styles.pickerHeaderButton}
+                >
+                  <Text
+                    style={[styles.pickerHeaderText, { color: theme.primary }]}
+                  >
+                    Done
+                  </Text>
+                </Pressable>
+              </View>
+              <DateTimePicker
+                accentColor={theme.primary}
+                display="spinner"
+                minimumDate={minimumDate}
+                mode={mode}
+                onValueChange={(_event, nextValue) => {
+                  setIosDraft(nextValue);
+                }}
+                style={styles.pickerWheel}
+                themeVariant={isDark ? "dark" : "light"}
+                value={iosDraft}
+              />
+            </View>
+          </View>
+        </Modal>
       ) : null}
     </View>
   );
@@ -676,16 +786,14 @@ const styles = StyleSheet.create({
     width: 22,
   },
   dateCard: {
+    alignItems: "center",
     borderRadius: 14,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  dateRow: {
-    alignItems: "center",
     flexDirection: "row",
-    justifyContent: "space-between",
-    minHeight: 36,
+    gap: 10,
+    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
   dateValue: { flex: 1, fontSize: 15, fontWeight: "600" },
   emptyNote: {
@@ -724,6 +832,15 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 8,
   },
+  modalBackdrop: {
+    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    bottom: 0,
+    left: 0,
+    position: "absolute",
+    right: 0,
+    top: 0,
+  },
+  modalRoot: { flex: 1, justifyContent: "flex-end" },
   multilineInput: { minHeight: 96, paddingTop: 12 },
   pageSubtitle: {
     fontSize: 13,
@@ -735,6 +852,31 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: -0.6,
   },
+  pickerHeader: {
+    alignItems: "center",
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingBottom: 12,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+  },
+  pickerHeaderButton: { minWidth: 56, paddingVertical: 4 },
+  pickerHeaderText: { fontSize: 15, fontWeight: "700" },
+  pickerSheet: {
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderWidth: 1,
+    paddingTop: 2,
+  },
+  pickerTitle: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: "800",
+    letterSpacing: -0.2,
+    textAlign: "center",
+  },
+  pickerWheel: { alignSelf: "stretch" },
   radioCard: {
     alignItems: "flex-start",
     borderRadius: 16,

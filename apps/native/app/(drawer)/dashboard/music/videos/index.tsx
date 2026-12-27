@@ -37,7 +37,7 @@ export default function DashboardVideosScreen() {
         value: String(videos.length),
       },
       {
-        description: "Verified Pro+ uploads",
+        description: "Verified uploads",
         icon: "shield-checkmark",
         title: "Verified Uploads",
         value: String(verifiedCount),

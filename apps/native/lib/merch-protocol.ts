@@ -37,14 +37,18 @@ export interface MerchProductLike {
   readonly brand?: null | string;
   readonly id: string;
   readonly name: string;
+  readonly placements?: readonly Record<string, unknown>[];
   readonly printAreas: readonly MerchPrintArea[];
   readonly retailMaxCents: number;
   readonly retailMinCents: number;
+  readonly type?: null | string;
 }
 
 export interface MerchVariantLike {
+  readonly basePriceCents?: number;
   readonly catalogProductId: string;
   readonly color?: null | string;
+  readonly colorCode?: null | string;
   readonly id: string;
   readonly inStock: boolean;
   readonly name: string;
@@ -119,6 +123,184 @@ export const variantsForProduct = <T extends MerchVariantLike>(
   variants.filter(
     (variant) => variant.catalogProductId === productId && variant.inStock
   );
+
+export const MERCH_PRODUCT_CATEGORIES = [
+  "Apparel",
+  "Accessories",
+  "Home & living",
+] as const;
+
+export type MerchProductCategory = (typeof MERCH_PRODUCT_CATEGORIES)[number];
+
+const CATEGORY_BY_PRODUCT_TYPE: Record<string, MerchProductCategory> = {};
+for (const type of [
+  "TSHIRT",
+  "SHIRT",
+  "LONGSLEEVE",
+  "HOODIE",
+  "ZIPHOODIE",
+  "SWEATSHIRT",
+  "SWEATPANTS",
+  "JACKET",
+  "PANTS",
+  "LEGGINGS",
+  "SHORTS",
+  "DRESS",
+  "TANKTOP",
+  "POLO",
+  "SKIRT",
+  "SWIMWEAR",
+  "SPORTSBRA",
+  "UNDERWEAR",
+]) {
+  CATEGORY_BY_PRODUCT_TYPE[type] = "Apparel";
+}
+for (const type of [
+  "HAT",
+  "CAP",
+  "BAG",
+  "SOCKS",
+  "BEANIE",
+  "BACKPACK",
+  "TOTEBAG",
+  "VISOR",
+  "JEWELRY",
+]) {
+  CATEGORY_BY_PRODUCT_TYPE[type] = "Accessories";
+}
+for (const type of [
+  "BOTTLE",
+  "MUG",
+  "POSTER",
+  "STICKER",
+  "BLANKET",
+  "PILLOW",
+  "CUSHION",
+  "TOWEL",
+  "CANVAS",
+  "PHONECASE",
+  "NOTEBOOK",
+  "TUMBLER",
+]) {
+  CATEGORY_BY_PRODUCT_TYPE[type] = "Home & living";
+}
+
+const ACCESSORY_PATTERN =
+    /\b(?:hats?|caps?|bags?|socks?|beanies?|backpacks?|totes?|visors?)\b/iu,
+  APPAREL_PATTERN =
+    /\b(?:t[ -]?shirts?|shirts?|hoodies?|sweatshirts?|sweatpants?|jackets?|pants|leggings?|shorts|dresses|tanks?|tees?)\b/iu;
+
+export const merchCategory = (product: {
+  readonly name: string;
+  readonly type?: null | string;
+}): MerchProductCategory => {
+  const key = product.type?.toUpperCase().replaceAll(/[^A-Z0-9]/gu, "") ?? "",
+    mapped = CATEGORY_BY_PRODUCT_TYPE[key];
+  if (mapped) {
+    return mapped;
+  }
+  if (APPAREL_PATTERN.test(product.name)) {
+    return "Apparel";
+  }
+  if (ACCESSORY_PATTERN.test(product.name)) {
+    return "Accessories";
+  }
+  return "Home & living";
+};
+
+export const filterMerchCatalog = <
+  T extends {
+    readonly brand?: null | string;
+    readonly name: string;
+    readonly type?: null | string;
+  },
+>(
+  products: readonly T[],
+  {
+    category,
+    search,
+  }: {
+    readonly category: MerchProductCategory | null;
+    readonly search: string;
+  }
+): T[] => {
+  const query = search.trim().toLowerCase();
+  return products.filter((product) => {
+    if (category && merchCategory(product) !== category) {
+      return false;
+    }
+    if (!query) {
+      return true;
+    }
+    return `${product.name} ${product.brand ?? ""}`
+      .toLowerCase()
+      .includes(query);
+  });
+};
+
+export const merchVariantColors = <T extends MerchVariantLike>(
+  variants: readonly T[]
+): { readonly color: string; readonly colorCode: null | string }[] => {
+  const seen = new Map<
+    string,
+    { readonly color: string; readonly colorCode: null | string }
+  >();
+  for (const variant of variants) {
+    const color = variant.color?.trim();
+    if (!color || seen.has(color)) {
+      continue;
+    }
+    seen.set(color, { color, colorCode: variant.colorCode ?? null });
+  }
+  return [...seen.values()];
+};
+
+export const merchVariantSizes = <T extends MerchVariantLike>(
+  variants: readonly T[]
+): string[] => {
+  const seen = new Set<string>();
+  for (const variant of variants) {
+    const size = variant.size?.trim();
+    if (size) {
+      seen.add(size);
+    }
+  }
+  return [...seen];
+};
+
+export const merchPlacementLabels = (
+  product: MerchProductLike | undefined
+): string[] => {
+  const labels: string[] = [],
+    seen = new Set<string>();
+  const add = (raw: string) => {
+    const label = raw
+      .replaceAll("_", " ")
+      .replaceAll(/\b\w/gu, (letter) => letter.toUpperCase());
+    if (label && !seen.has(label)) {
+      seen.add(label);
+      labels.push(label);
+    }
+  };
+  for (const placement of product?.placements ?? []) {
+    if (typeof placement.placement === "string") {
+      add(placement.placement);
+    }
+  }
+  for (const area of product?.printAreas ?? []) {
+    add(area.placement);
+  }
+  return labels;
+};
+
+export const merchBaseCostCents = <T extends MerchVariantLike>(
+  variants: readonly T[]
+): number | null => {
+  const prices = variants
+    .map((variant) => variant.basePriceCents)
+    .filter((price): price is number => typeof price === "number" && price > 0);
+  return prices.length > 0 ? Math.min(...prices) : null;
+};
 
 export const merchProductLabel = (product: MerchProductLike): string =>
   product.brand?.trim()

@@ -5,13 +5,19 @@ import {
   artworkDpiAtPosition,
   buildMerchDesignPayload,
   buildMerchDesignUpdatePayload,
+  filterMerchCatalog,
   fitMerchArtwork,
   formatMerchPrice,
   isPublishedMerchDesign,
+  merchBaseCostCents,
+  merchCategory,
   merchDesignStatusLabel,
   merchEditorConfig,
+  merchPlacementLabels,
   merchPrintAreaLabel,
   merchProductLabel,
+  merchVariantColors,
+  merchVariantSizes,
   parsePriceToCents,
   supportedPrintAreas,
   validateMerchDesign,
@@ -97,6 +103,137 @@ describe("native merch protocol", () => {
     expect(
       isPublishedMerchDesign({ publishedAt: "2026-01-01", status: "ready" })
     ).toBe(true);
+  });
+
+  it("groups catalog products by type and filters by category or search", () => {
+    const products = [
+      {
+        brand: "Canvas",
+        id: "tee",
+        name: "Heavyweight Tee",
+        printAreas: [area],
+        retailMaxCents: 6000,
+        retailMinCents: 2400,
+        type: "TSHIRT",
+      },
+      {
+        brand: "Flexfit",
+        id: "cap",
+        name: "Classic Cap",
+        printAreas: [area],
+        retailMaxCents: 4000,
+        retailMinCents: 2000,
+        type: "HAT",
+      },
+      {
+        brand: null,
+        id: "mug",
+        name: "Mystery Item",
+        printAreas: [area],
+        retailMaxCents: 3000,
+        retailMinCents: 1500,
+        type: "MUG",
+      },
+      {
+        brand: null,
+        id: "fallback",
+        name: "Tour Hoodie",
+        printAreas: [area],
+        retailMaxCents: 7000,
+        retailMinCents: 4500,
+        type: "UNKNOWN",
+      },
+    ];
+    expect(merchCategory({ name: "Heavyweight Tee", type: "TSHIRT" })).toBe(
+      "Apparel"
+    );
+    expect(merchCategory({ name: "Classic Cap", type: "HAT" })).toBe(
+      "Accessories"
+    );
+    expect(merchCategory({ name: "Mystery Item", type: "MUG" })).toBe(
+      "Home & living"
+    );
+    expect(merchCategory({ name: "Tour Hoodie", type: "UNKNOWN" })).toBe(
+      "Apparel"
+    );
+    expect(
+      filterMerchCatalog(products, { category: "Accessories", search: "" }).map(
+        (product) => product.id
+      )
+    ).toEqual(["cap"]);
+    expect(
+      filterMerchCatalog(products, { category: null, search: "tee" }).map(
+        (product) => product.id
+      )
+    ).toEqual(["tee"]);
+    expect(
+      filterMerchCatalog(products, { category: "Home & living", search: "cap" })
+    ).toEqual([]);
+  });
+
+  it("derives catalog colors, sizes, placements, and base cost", () => {
+    const variants = [
+      {
+        basePriceCents: 1800,
+        catalogProductId: "tee",
+        color: "Black",
+        colorCode: "111111",
+        id: "v1",
+        inStock: true,
+        name: "Tee",
+        size: "M",
+      },
+      {
+        basePriceCents: 1500,
+        catalogProductId: "tee",
+        color: "Black",
+        colorCode: "111111",
+        id: "v2",
+        inStock: true,
+        name: "Tee",
+        size: "L",
+      },
+      {
+        basePriceCents: 1400,
+        catalogProductId: "tee",
+        color: "White",
+        colorCode: "FFFFFF",
+        id: "v3",
+        inStock: true,
+        name: "Tee",
+        size: "M",
+      },
+      {
+        basePriceCents: 900,
+        catalogProductId: "tee",
+        color: "Navy",
+        colorCode: "000080",
+        id: "v4",
+        inStock: false,
+        name: "Tee",
+        size: "XL",
+      },
+    ];
+    expect(merchVariantColors(variants.filter((v) => v.inStock))).toEqual([
+      { color: "Black", colorCode: "111111" },
+      { color: "White", colorCode: "FFFFFF" },
+    ]);
+    expect(merchVariantSizes(variants.filter((v) => v.inStock))).toEqual([
+      "M",
+      "L",
+    ]);
+    expect(merchBaseCostCents(variants.filter((v) => v.inStock))).toBe(1400);
+    expect(merchBaseCostCents([])).toBeNull();
+    expect(
+      merchPlacementLabels({
+        id: "tee",
+        name: "Tee",
+        placements: [{ placement: "front" }, { other: "ignored" }],
+        printAreas: [area, { ...area, placement: "back_print" }],
+        retailMaxCents: 1,
+        retailMinCents: 1,
+      })
+    ).toEqual(["Front", "Back Print"]);
   });
 
   it("validates title, artwork, DPI, variants, and price range", () => {

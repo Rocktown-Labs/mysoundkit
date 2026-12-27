@@ -33,7 +33,6 @@ import {
   useDashboardProjectsQuery,
   useDashboardTracksQuery,
   useGenresQuery,
-  useMeEntitlementsQuery,
 } from "@/lib/soundkit-api";
 import { resolveFileSize } from "@/lib/track-upload";
 import { useColorScheme } from "@/lib/use-color-scheme";
@@ -206,8 +205,6 @@ export function NewVideoScreen() {
     genresQuery = useGenresQuery(),
     projectsQuery = useDashboardProjectsQuery(signedIn),
     tracksQuery = useDashboardTracksQuery(signedIn),
-    entitlementsQuery = useMeEntitlementsQuery(signedIn),
-    isPremium = entitlementsQuery.data?.isPremium === true,
     createVideoMutation = useCreateVideoMutation(),
     createDirectUploadMutation = useCreateDirectVideoUploadMutation(),
     scrollRef = useRef<ScrollView>(null);
@@ -1085,105 +1082,51 @@ export function NewVideoScreen() {
           </View>
 
           {sourceType === "upload" ? (
-            <>
-              {videoFile ? (
-                <SelectedVideoPreview
-                  file={videoFile}
-                  key={videoFile.uri}
-                  onChange={() => void pickVideo()}
-                />
-              ) : (
-                <Pressable
-                  accessibilityLabel="Choose video file"
-                  accessibilityRole="button"
-                  onPress={() => void pickVideo()}
-                  style={({ pressed }) => [
-                    styles.uploadEmpty,
-                    {
-                      backgroundColor: theme.muted,
-                      borderColor:
-                        errorStepId === "source"
-                          ? "rgba(224, 93, 77, 0.6)"
-                          : "rgba(184, 163, 255, 0.38)",
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.uploadEmptyIcon,
-                      { backgroundColor: "rgba(245, 158, 11, 0.14)" },
-                    ]}
-                  >
-                    <Ionicons
-                      color="#F59E0B"
-                      name="cloud-upload-outline"
-                      size={24}
-                    />
-                  </View>
-                  <Text
-                    style={[styles.uploadEmptyTitle, { color: theme.text }]}
-                  >
-                    Choose a video file
-                  </Text>
-                  <Text
-                    style={[styles.uploadEmptyHint, { color: theme.mutedText }]}
-                  >
-                    MP4, MOV, or WebM up to 2GB
-                  </Text>
-                </Pressable>
-              )}
-
-              <View
-                style={[
-                  styles.proCallout,
+            videoFile ? (
+              <SelectedVideoPreview
+                file={videoFile}
+                key={videoFile.uri}
+                onChange={() => void pickVideo()}
+              />
+            ) : (
+              <Pressable
+                accessibilityLabel="Choose video file"
+                accessibilityRole="button"
+                onPress={() => void pickVideo()}
+                style={({ pressed }) => [
+                  styles.uploadEmpty,
                   {
-                    backgroundColor: "rgba(184, 163, 255, 0.08)",
-                    borderColor: "rgba(184, 163, 255, 0.24)",
+                    backgroundColor: theme.muted,
+                    borderColor:
+                      errorStepId === "source"
+                        ? "rgba(224, 93, 77, 0.6)"
+                        : "rgba(184, 163, 255, 0.38)",
+                    opacity: pressed ? 0.85 : 1,
                   },
                 ]}
               >
-                <View style={styles.proHeader}>
-                  <View
-                    style={[styles.proPill, { backgroundColor: theme.primary }]}
-                  >
-                    <Text
-                      style={[
-                        styles.proPillText,
-                        { color: theme.primaryForeground },
-                      ]}
-                    >
-                      Pro+
-                    </Text>
-                  </View>
-                  <Text style={[styles.proHeaderText, { color: theme.text }]}>
-                    {isPremium
-                      ? "Included with your plan"
-                      : "Included with Pro+"}
-                  </Text>
-                </View>
-                <View style={styles.proRow}>
+                <View
+                  style={[
+                    styles.uploadEmptyIcon,
+                    { backgroundColor: "rgba(245, 158, 11, 0.14)" },
+                  ]}
+                >
                   <Ionicons
-                    color={theme.primary}
-                    name="checkmark-circle"
-                    size={16}
+                    color="#F59E0B"
+                    name="cloud-upload-outline"
+                    size={24}
                   />
-                  <Text style={[styles.proRowText, { color: theme.mutedText }]}>
-                    Verified badge on your video
-                  </Text>
                 </View>
-                <View style={styles.proRow}>
-                  <Ionicons
-                    color={theme.primary}
-                    name="checkmark-circle"
-                    size={16}
-                  />
-                  <Text style={[styles.proRowText, { color: theme.mutedText }]}>
-                    4K uploads
-                  </Text>
-                </View>
-              </View>
-            </>
+                <Text style={[styles.uploadEmptyTitle, { color: theme.text }]}>
+                  Choose a video file
+                </Text>
+                <Text
+                  style={[styles.uploadEmptyHint, { color: theme.mutedText }]}
+                >
+                  MP4, MOV, or WebM up to 2GB
+                </Text>
+              </Pressable>
+            )
           ) : (
             <View style={styles.fieldBlock}>
               <Text style={[styles.fieldLabel, { color: theme.mutedText }]}>
@@ -1701,31 +1644,6 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   primaryButtonText: { fontSize: 15, fontWeight: "800" },
-  proCallout: {
-    borderRadius: 16,
-    borderWidth: 1,
-    gap: 8,
-    padding: 14,
-  },
-  proHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 2,
-  },
-  proHeaderText: { flex: 1, fontSize: 12.5, fontWeight: "700" },
-  proPill: {
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-  },
-  proPillText: { fontSize: 11, fontWeight: "800", letterSpacing: 0.2 },
-  proRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 8,
-  },
-  proRowText: { flex: 1, fontSize: 12.5, lineHeight: 17 },
   progressCard: {
     borderRadius: 16,
     borderWidth: 1,

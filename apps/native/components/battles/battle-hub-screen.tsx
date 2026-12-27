@@ -1,6 +1,8 @@
 /* oxlint-disable one-var, sort-vars, complexity, react/purity, react/set-state-in-effect, react-hooks/exhaustive-deps, no-void, no-nested-ternary, react/todo */
 /* eslint-disable one-var, sort-vars, complexity, react/purity, react/set-state-in-effect, react-hooks/exhaustive-deps, no-void, no-nested-ternary, react/todo */
 import { Ionicons } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import { LinearGradient } from "expo-linear-gradient";
 import { Stack } from "expo-router";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -165,6 +167,16 @@ export function BattleHubScreen() {
     outgoing = challengesQuery.data?.outgoing ?? [],
     pendingIncoming = incoming.filter((item) => item.status === "pending"),
     pendingOutgoing = outgoing.filter((item) => item.status === "pending"),
+    acceptedCount = [...incoming, ...outgoing].filter(
+      (item) => item.status === "accepted"
+    ).length,
+    openSection = (nextSection: BattleSectionId) => {
+      setActionError(null);
+      const nextIndex = SECTION_IDS.indexOf(nextSection);
+      setLastStepNumber(nextIndex + 1);
+      setSection(nextSection);
+      void Haptics.selectionAsync();
+    },
     sectionIndex = section ? SECTION_IDS.indexOf(section) : -1,
     stepNumber = sectionIndex >= 0 ? sectionIndex + 1 : lastStepNumber;
 
@@ -257,12 +269,9 @@ export function BattleHubScreen() {
   ) => {
     const busy = busyChallengeId === challenge.id,
       pending = challenge.status === "pending",
-      person =
-        direction === "incoming"
-          ? challenge.challengerUsername ||
-            challenge.opponentUsername ||
-            "Artist"
-          : challenge.opponentUsername || "Artist",
+      challengerName =
+        challenge.challengerUsername?.replace(/^@+/u, "") || "Artist",
+      opponentName = challenge.opponentUsername?.replace(/^@+/u, "") || "You",
       when =
         challenge.proposedTimeLabel ||
         (challenge.proposedDate
@@ -274,16 +283,48 @@ export function BattleHubScreen() {
         key={challenge.id}
         style={[
           styles.challengeCard,
-          { backgroundColor: theme.muted, borderColor: theme.border },
+          {
+            backgroundColor: theme.muted,
+            borderColor: pending ? "rgba(184, 163, 255, 0.4)" : theme.border,
+          },
         ]}
       >
         <View style={styles.challengeHeader}>
+          <View style={styles.duelBadge}>
+            <View
+              style={[
+                styles.duelDot,
+                {
+                  backgroundColor: "rgba(184, 163, 255, 0.2)",
+                  borderColor: "rgba(184, 163, 255, 0.45)",
+                },
+              ]}
+            >
+              <Text style={[styles.duelInitial, { color: theme.primary }]}>
+                {challengerName.slice(0, 1).toUpperCase()}
+              </Text>
+            </View>
+            <Text style={[styles.duelVs, { color: theme.mutedText }]}>VS</Text>
+            <View
+              style={[
+                styles.duelDot,
+                {
+                  backgroundColor: "rgba(245, 158, 11, 0.18)",
+                  borderColor: "rgba(245, 158, 11, 0.4)",
+                },
+              ]}
+            >
+              <Text style={[styles.duelInitial, { color: "#F5B942" }]}>
+                {opponentName.slice(0, 1).toUpperCase()}
+              </Text>
+            </View>
+          </View>
           <View style={styles.challengeTitleBlock}>
             <Text
               numberOfLines={1}
               style={[styles.challengeName, { color: theme.text }]}
             >
-              @{person.replace(/^@+/u, "")}
+              @{challengerName} vs @{opponentName}
             </Text>
             <Text style={[styles.challengeMeta, { color: theme.mutedText }]}>
               {battleFormatLabel(challenge.format)} ·{" "}
@@ -629,21 +670,21 @@ export function BattleHubScreen() {
       summary: pendingOutgoing.length
         ? `${pendingOutgoing.length} pending`
         : null,
-      title: "New Challenge",
+      title: "Start a Challenge",
     },
     {
       completed: pendingIncoming.length === 0 && incoming.length > 0,
-      emptySubtitle: "Requests from other artists",
+      emptySubtitle: "Challenges from other artists",
       icon: "mail-unread-outline",
       id: "incoming",
       summary: pendingIncoming.length
         ? `${pendingIncoming.length} pending`
         : `${incoming.length} total`,
-      title: "Incoming Requests",
+      title: "Incoming Challenges",
     },
     {
       completed: pendingOutgoing.length === 0 && outgoing.length > 0,
-      emptySubtitle: "Challenges you sent",
+      emptySubtitle: "Challenges you've sent",
       icon: "paper-plane-outline",
       id: "outgoing",
       summary: pendingOutgoing.length
@@ -693,6 +734,152 @@ export function BattleHubScreen() {
               title="Battles"
             />
 
+            <LinearGradient
+              colors={["#2B1560", "#6A1F7E", "#A63D3D"]}
+              end={{ x: 1, y: 1 }}
+              start={{ x: 0, y: 0 }}
+              style={styles.arena}
+            >
+              <View pointerEvents="none" style={styles.arenaGlowTop} />
+              <View pointerEvents="none" style={styles.arenaGlowBottom} />
+              <View style={styles.arenaTopRow}>
+                <View style={styles.arenaLivePill}>
+                  <Ionicons color="#FFFFFF" name="radio" size={12} />
+                  <Text style={styles.arenaLiveText}>LIVE BATTLES</Text>
+                </View>
+                <View style={styles.arenaCountPill}>
+                  <Ionicons
+                    color="rgba(255, 255, 255, 0.85)"
+                    name="trophy-outline"
+                    size={12}
+                  />
+                  <Text style={styles.arenaCountText}>
+                    {acceptedCount} matched
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.arenaDuel}>
+                <View style={styles.arenaAvatarA}>
+                  <Ionicons color="#FFFFFF" name="mic" size={24} />
+                </View>
+                <View style={styles.arenaVsBadge}>
+                  <Text style={styles.arenaVsText}>VS</Text>
+                </View>
+                <View style={styles.arenaAvatarB}>
+                  <Ionicons color="#FFFFFF" name="headset" size={24} />
+                </View>
+              </View>
+
+              <Text style={styles.arenaTitle}>
+                Pick a rival. Own the stage.
+              </Text>
+              <Text style={styles.arenaSubtitle}>
+                Call out an artist, face off live, and let fans vote.
+              </Text>
+
+              {pendingIncoming.length > 0 ? (
+                <Pressable
+                  accessibilityLabel={`${pendingIncoming.length} incoming challenges waiting`}
+                  accessibilityRole="button"
+                  onPress={() => openSection("incoming")}
+                  style={({ pressed }) => [
+                    styles.arenaAlert,
+                    { opacity: pressed ? 0.82 : 1 },
+                  ]}
+                >
+                  <Ionicons color="#FFFFFF" name="notifications" size={14} />
+                  <Text style={styles.arenaAlertText}>
+                    {pendingIncoming.length} incoming{" "}
+                    {pendingIncoming.length === 1
+                      ? "challenge is"
+                      : "challenges are"}{" "}
+                    waiting
+                  </Text>
+                  <Ionicons color="#FFFFFF" name="chevron-forward" size={14} />
+                </Pressable>
+              ) : null}
+
+              <View style={styles.arenaActions}>
+                <Pressable
+                  accessibilityLabel="Start a challenge"
+                  accessibilityRole="button"
+                  onPress={() => openSection("new")}
+                  style={({ pressed }) => [
+                    styles.arenaPrimary,
+                    { opacity: pressed ? 0.85 : 1 },
+                  ]}
+                >
+                  <Ionicons color="#2B1560" name="flash" size={16} />
+                  <Text style={styles.arenaPrimaryText}>Start a Challenge</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel="View incoming challenges"
+                  accessibilityRole="button"
+                  onPress={() => openSection("incoming")}
+                  style={({ pressed }) => [
+                    styles.arenaSecondary,
+                    { opacity: pressed ? 0.8 : 1 },
+                  ]}
+                >
+                  <Text style={styles.arenaSecondaryText}>
+                    Requests
+                    {pendingIncoming.length > 0
+                      ? ` (${pendingIncoming.length})`
+                      : ""}
+                  </Text>
+                </Pressable>
+              </View>
+            </LinearGradient>
+
+            <View style={styles.trackRow}>
+              {[
+                {
+                  color: "#B8A3FF",
+                  icon: "person-add-outline" as const,
+                  label: "Call out an artist",
+                  tint: "rgba(184, 163, 255, 0.18)",
+                },
+                {
+                  color: "#F5B942",
+                  icon: "videocam-outline" as const,
+                  label: "Perform live",
+                  tint: "rgba(245, 158, 11, 0.16)",
+                },
+                {
+                  color: "#34D399",
+                  icon: "heart-outline" as const,
+                  label: "Fans vote",
+                  tint: "rgba(52, 211, 153, 0.16)",
+                },
+              ].map((step, index) => (
+                <View
+                  key={step.label}
+                  style={[
+                    styles.trackTile,
+                    { backgroundColor: theme.card, borderColor: theme.border },
+                  ]}
+                >
+                  <View
+                    style={[styles.trackIcon, { backgroundColor: step.tint }]}
+                  >
+                    <Ionicons color={step.color} name={step.icon} size={16} />
+                  </View>
+                  <Text
+                    numberOfLines={2}
+                    style={[styles.trackLabel, { color: theme.mutedText }]}
+                  >
+                    {step.label}
+                  </Text>
+                  <Text
+                    style={[styles.trackNumber, { color: theme.mutedText }]}
+                  >
+                    0{index + 1}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
             {signedIn ? null : (
               <InfoBanner
                 message="Sign in to send and receive battle challenges."
@@ -728,6 +915,178 @@ export function BattleHubScreen() {
 const styles = StyleSheet.create({
   actionButton: { flex: 1 },
   actionRow: { flexDirection: "row", gap: 10 },
+  arena: {
+    borderRadius: 24,
+    gap: 12,
+    overflow: "hidden",
+    padding: 18,
+  },
+  arenaActions: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 4,
+  },
+  arenaAlert: {
+    alignItems: "center",
+    backgroundColor: "rgba(255, 255, 255, 0.16)",
+    borderColor: "rgba(255, 255, 255, 0.32)",
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  arenaAlertText: {
+    color: "#FFFFFF",
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: "700",
+  },
+  arenaAvatarA: {
+    alignItems: "center",
+    backgroundColor: "rgba(184, 163, 255, 0.32)",
+    borderColor: "rgba(255, 255, 255, 0.45)",
+    borderRadius: 999,
+    borderWidth: 1.5,
+    height: 58,
+    justifyContent: "center",
+    width: 58,
+  },
+  arenaAvatarB: {
+    alignItems: "center",
+    backgroundColor: "rgba(245, 158, 11, 0.3)",
+    borderColor: "rgba(255, 255, 255, 0.45)",
+    borderRadius: 999,
+    borderWidth: 1.5,
+    height: 58,
+    justifyContent: "center",
+    width: 58,
+  },
+  arenaCountPill: {
+    alignItems: "center",
+    backgroundColor: "rgba(255, 255, 255, 0.14)",
+    borderRadius: 999,
+    flexDirection: "row",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  arenaCountText: {
+    color: "rgba(255, 255, 255, 0.92)",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  arenaDuel: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+  },
+  arenaGlowBottom: {
+    backgroundColor: "rgba(245, 158, 11, 0.22)",
+    borderRadius: 120,
+    bottom: -64,
+    height: 150,
+    position: "absolute",
+    right: -36,
+    width: 150,
+  },
+  arenaGlowTop: {
+    backgroundColor: "rgba(184, 163, 255, 0.26)",
+    borderRadius: 110,
+    height: 140,
+    left: -48,
+    position: "absolute",
+    top: -56,
+    width: 140,
+  },
+  arenaLivePill: {
+    alignItems: "center",
+    backgroundColor: "rgba(255, 255, 255, 0.18)",
+    borderColor: "rgba(255, 255, 255, 0.34)",
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  arenaLiveText: {
+    color: "#FFFFFF",
+    fontSize: 10.5,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+  },
+  arenaPrimary: {
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    flex: 1,
+    flexDirection: "row",
+    gap: 6,
+    justifyContent: "center",
+    minHeight: 46,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  arenaPrimaryText: {
+    color: "#2B1560",
+    fontSize: 14,
+    fontWeight: "800",
+    letterSpacing: -0.1,
+  },
+  arenaSecondary: {
+    alignItems: "center",
+    backgroundColor: "rgba(255, 255, 255, 0.14)",
+    borderColor: "rgba(255, 255, 255, 0.34)",
+    borderRadius: 14,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 46,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  arenaSecondaryText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "800",
+  },
+  arenaSubtitle: {
+    color: "rgba(255, 255, 255, 0.82)",
+    fontSize: 13,
+    fontWeight: "500",
+    lineHeight: 18,
+  },
+  arenaTitle: {
+    color: "#FFFFFF",
+    fontSize: 22,
+    fontWeight: "800",
+    letterSpacing: -0.5,
+  },
+  arenaTopRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  arenaVsBadge: {
+    alignItems: "center",
+    backgroundColor: "rgba(0, 0, 0, 0.3)",
+    borderColor: "rgba(255, 255, 255, 0.4)",
+    borderRadius: 999,
+    borderWidth: 1,
+    height: 38,
+    justifyContent: "center",
+    marginHorizontal: 2,
+    transform: [{ rotate: "-6deg" }],
+    width: 38,
+  },
+  arenaVsText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontStyle: "italic",
+    fontWeight: "900",
+    letterSpacing: 0.4,
+  },
   cardList: { gap: 10 },
   challengeCard: {
     borderRadius: 16,
@@ -755,6 +1114,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 8,
   },
+  duelBadge: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 3,
+  },
+  duelDot: {
+    alignItems: "center",
+    borderRadius: 999,
+    borderWidth: 1,
+    height: 28,
+    justifyContent: "center",
+    width: 28,
+  },
+  duelInitial: { fontSize: 11.5, fontWeight: "800" },
+  duelVs: { fontSize: 9.5, fontWeight: "900", letterSpacing: 0.3 },
   fieldBlock: { gap: 10 },
   flex: { flex: 1 },
   helperText: { fontSize: 12, fontWeight: "500", lineHeight: 17 },
@@ -788,4 +1162,36 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   statusText: { fontSize: 10.5, fontWeight: "800", letterSpacing: 0.4 },
+  trackIcon: {
+    alignItems: "center",
+    borderRadius: 10,
+    height: 30,
+    justifyContent: "center",
+    width: 30,
+  },
+  trackLabel: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    lineHeight: 15,
+  },
+  trackNumber: {
+    fontSize: 10,
+    fontWeight: "800",
+    opacity: 0.55,
+    position: "absolute",
+    right: 10,
+    top: 10,
+  },
+  trackRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  trackTile: {
+    borderRadius: 16,
+    borderWidth: 1,
+    flex: 1,
+    gap: 8,
+    minHeight: 88,
+    padding: 11,
+  },
 });

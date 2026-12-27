@@ -5,18 +5,22 @@ import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { Stack } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import type { ComponentProps } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Container } from "@/components/container";
 import {
@@ -41,12 +45,19 @@ import { authClient } from "@/lib/auth-client";
 import {
   MAX_MERCH_ARTWORK_BYTES,
   MAX_MERCH_ARTWORK_SIDE,
+  MERCH_PRODUCT_CATEGORIES,
   MIN_MERCH_PRICE_CENTS,
   buildMerchDesignPayload,
+  filterMerchCatalog,
   formatMerchPrice,
   isPublishedMerchDesign,
+  merchBaseCostCents,
+  merchCategory,
   merchDesignStatusLabel,
+  merchPlacementLabels,
   merchPrintAreaLabel,
+  merchVariantColors,
+  merchVariantSizes,
   parsePriceToCents,
   supportedPrintAreas,
   validateMerchDesign,
@@ -55,6 +66,7 @@ import {
 import type {
   MerchDesignFormInput,
   MerchPrintArea,
+  MerchProductCategory,
   MerchProductLike,
 } from "@/lib/merch-protocol";
 import {
@@ -79,7 +91,36 @@ import type {
 import { resolveFileSize, uploadTrackFile } from "@/lib/track-upload";
 import { formatFileSize } from "@/lib/track-upload-protocol";
 
-type MerchStepId = "artwork" | "details" | "price" | "review";
+type MerchStepId =
+  | "type"
+  | "product"
+  | "details"
+  | "artwork"
+  | "price"
+  | "review";
+
+type IoniconName = ComponentProps<typeof Ionicons>["name"];
+
+const PRODUCT_TYPE_META = {
+  Accessories: {
+    description: "Hats, bags, socks, and more",
+    icon: "bag-handle-outline",
+    tint: "rgba(245, 158, 11, 0.16)",
+  },
+  Apparel: {
+    description: "Tees, hoodies, and everyday wear",
+    icon: "shirt-outline",
+    tint: "rgba(184, 163, 255, 0.2)",
+  },
+  "Home & living": {
+    description: "Mugs, posters, and room essentials",
+    icon: "home-outline",
+    tint: "rgba(52, 211, 153, 0.16)",
+  },
+} satisfies Record<
+  MerchProductCategory,
+  { description: string; icon: IoniconName; tint: string }
+>;
 
 interface PickedArtwork {
   readonly height: number;
@@ -90,12 +131,21 @@ interface PickedArtwork {
   readonly width: number;
 }
 
+const resolveSwatchColor = (colorCode: null | string | undefined): string => {
+  const value = colorCode?.trim().replace(/^#/u, "") ?? "";
+  return /^[\da-f]{6}$/iu.test(value) ? `#${value}` : "#8E8E93";
+};
+
 const STEP_IDS: readonly MerchStepId[] = [
+    "type",
+    "product",
     "details",
     "artwork",
     "price",
     "review",
   ],
+  ARTWORK_STEP_INDEX = STEP_IDS.indexOf("artwork"),
+  PRICE_STEP_INDEX = STEP_IDS.indexOf("price"),
   NONE_OPTION = "None",
   DUMMY_PRINT_AREA: MerchPrintArea = {
     dpi: 1,
@@ -302,6 +352,7 @@ function MockupsPanel({
 /** Dashboard merch studio: create a print design, review mockups, and publish. */
 export function MerchStudioScreen() {
   const { theme } = useCreationTheme(),
+    insets = useSafeAreaInsets(),
     { data: session } = authClient.useSession(),
     signedIn = Boolean(session?.user),
     catalogQuery = useMerchCatalogQuery(signedIn),
@@ -316,7 +367,10 @@ export function MerchStudioScreen() {
   const scrollRef = useRef<ScrollView>(null);
 
   const [lastStepNumber, setLastStepNumber] = useState(1),
-    [step, setStep] = useState<null | MerchStepId>("details"),
+    [step, setStep] = useState<null | MerchStepId>("type"),
+    [productType, setProductType] = useState<MerchProductCategory | null>(null),
+    [catalogSearch, setCatalogSearch] = useState(""),
+    [detailProductId, setDetailProductId] = useState<null | string>(null),
     [productId, setProductId] = useState(""),
     [title, setTitle] = useState(""),
     [description, setDescription] = useState(""),
@@ -350,8 +404,36 @@ export function MerchStudioScreen() {
       [catalog]
     ),
     variants = useMemo(() => catalog?.variants ?? [], [catalog]),
-    selectedProduct: MerchCatalogProduct | undefined =
-      products.find((product) => product.id === productId) ?? products[0],
+    categoryCounts = useMemo(() => {
+      const counts: Record<MerchProductCategory, number> = {
+        Accessories: 0,
+        Apparel: 0,
+        "Home & living": 0,
+      };
+      for (const product of products) {
+        counts[merchCategory(product)] += 1;
+      }
+      return counts;
+    }, [products]),
+    filteredProducts = useMemo(
+      () =>
+        filterMerchCatalog(products, {
+          category: productType,
+          search: catalogSearch,
+        }),
+      [catalogSearch, productType, products]
+    ),
+    detailProduct: MerchCatalogProduct | undefined = detailProductId
+      ? products.find((product) => product.id === detailProductId)
+      : undefined,
+    detailVariants = useMemo(
+      () =>
+        detailProduct ? variantsForProduct(variants, detailProduct.id) : [],
+      [detailProduct, variants]
+    ),
+    selectedProduct: MerchCatalogProduct | undefined = products.find(
+      (product) => product.id === productId
+    ),
     resolvedProductId = selectedProduct?.id ?? "",
     printAreas = useMemo(
       () =>
@@ -416,23 +498,6 @@ export function MerchStudioScreen() {
       variantIds,
     };
 
-  useEffect(() => {
-    if (!selectedProduct) {
-      return;
-    }
-    if (productId !== selectedProduct.id) {
-      setProductId(selectedProduct.id);
-      setPrintAreaLabel("");
-      setVariantIds(
-        variantsForProduct(variants, selectedProduct.id).map(
-          (variant) => variant.id
-        )
-      );
-      setPriceTouched(false);
-      setUploadedArtwork(null);
-    }
-  }, [productId, selectedProduct, variants]);
-
   const clearError = () => {
     setFormError(null);
     setErrorStepId(null);
@@ -458,20 +523,33 @@ export function MerchStudioScreen() {
     setStep(nextStep as null | MerchStepId);
   };
 
+  const goToStep = (nextStep: MerchStepId) => {
+    clearError();
+    const nextIndex = STEP_IDS.indexOf(nextStep);
+    if (nextIndex !== -1) {
+      setLastStepNumber(nextIndex + 1);
+    }
+    setStep(nextStep);
+  };
+
   const validateThrough = (from: MerchStepId): boolean => {
     const fromIndex = STEP_IDS.indexOf(from),
       probeInput: MerchDesignFormInput = {
         ...formInput,
         artwork:
-          fromIndex >= 1
+          fromIndex >= ARTWORK_STEP_INDEX
             ? artworkInput
             : { height: 100, objectKey: "placeholder", width: 100 },
         priceDollars:
-          fromIndex >= 2
+          fromIndex >= PRICE_STEP_INDEX
             ? resolvedPriceDollars
             : (productMinCents / 100).toFixed(2),
-        printArea: fromIndex >= 1 ? resolvedPrintArea : DUMMY_PRINT_AREA,
-        variantIds: fromIndex >= 2 ? variantIds : ["placeholder"],
+        printArea:
+          fromIndex >= ARTWORK_STEP_INDEX
+            ? resolvedPrintArea
+            : DUMMY_PRINT_AREA,
+        variantIds:
+          fromIndex >= PRICE_STEP_INDEX ? variantIds : ["placeholder"],
       },
       issue = validateMerchDesign(probeInput);
 
@@ -486,7 +564,16 @@ export function MerchStudioScreen() {
   };
 
   const advance = (from: MerchStepId, to: MerchStepId) => {
-    if (!validateThrough(from)) {
+    if (from === "type" && !productType) {
+      failWith("type", "Choose a product type.");
+      return;
+    }
+    if (from === "product" && !selectedProduct) {
+      failWith("product", "Choose a product blank.");
+      return;
+    }
+    const fromIndex = STEP_IDS.indexOf(from);
+    if (fromIndex >= STEP_IDS.indexOf("details") && !validateThrough(from)) {
       return;
     }
     clearError();
@@ -498,13 +585,22 @@ export function MerchStudioScreen() {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 
-  const selectProduct = (label: string) => {
-    const product = products.find(
-      (entry) => merchProductLabelSafe(entry) === label
-    );
-    if (!product) {
-      return;
+  const chooseProductType = (nextType: MerchProductCategory) => {
+    setProductType(nextType);
+    setCatalogSearch("");
+    setDetailProductId(null);
+    if (selectedProduct && merchCategory(selectedProduct) !== nextType) {
+      setProductId("");
+      setPrintAreaLabel("");
+      setVariantIds([]);
+      setPriceTouched(false);
+      setUploadedArtwork(null);
     }
+    goToStep("product");
+    void Haptics.selectionAsync();
+  };
+
+  const selectProduct = (product: MerchCatalogProduct) => {
     setProductId(product.id);
     setPrintAreaLabel("");
     setVariantIds(
@@ -512,7 +608,9 @@ export function MerchStudioScreen() {
     );
     setPriceTouched(false);
     setUploadedArtwork(null);
-    clearError();
+    setDetailProductId(null);
+    goToStep("details");
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   };
 
   const pickArtwork = async () => {
@@ -591,6 +689,10 @@ export function MerchStudioScreen() {
   };
 
   const resetForm = () => {
+    setProductType(null);
+    setProductId("");
+    setCatalogSearch("");
+    setDetailProductId(null);
     setTitle("");
     setDescription("");
     setProjectLabel(NONE_OPTION);
@@ -600,13 +702,8 @@ export function MerchStudioScreen() {
     setPriceTouched(false);
     setPriceDollars("");
     setPrintAreaLabel("");
-    if (selectedProduct) {
-      setVariantIds(
-        variantsForProduct(variants, selectedProduct.id).map(
-          (variant) => variant.id
-        )
-      );
-    }
+    setVariantIds([]);
+    setLastStepNumber(1);
     clearError();
   };
 
@@ -728,7 +825,7 @@ export function MerchStudioScreen() {
     }
   };
 
-  const renderDetailsStep = () => (
+  const renderTypeStep = () => (
     <>
       {catalogQuery.isLoading ? (
         <LoadingRow label="Loading products" theme={theme} />
@@ -743,100 +840,408 @@ export function MerchStudioScreen() {
           theme={theme}
         />
       ) : (
-        <View style={styles.fieldBlock}>
-          <FieldLabel required theme={theme}>
-            Product
-          </FieldLabel>
-          <SelectField
-            accessibilityLabel="Product"
-            disabled={isSubmitting}
-            onChange={selectProduct}
-            options={products.map((product) => merchProductLabelSafe(product))}
-            sheetTitle="Choose a product"
-            value={
-              selectedProduct ? merchProductLabelSafe(selectedProduct) : ""
-            }
-          />
-          {selectedProduct ? (
-            <Text style={[styles.helperText, { color: theme.mutedText }]}>
-              Price range{" "}
-              {formatMerchPrice(
-                Math.max(MIN_MERCH_PRICE_CENTS, selectedProduct.retailMinCents)
-              )}{" "}
-              to {formatMerchPrice(selectedProduct.retailMaxCents)}
-            </Text>
-          ) : null}
-        </View>
+        <>
+          <Text style={[styles.stepIntro, { color: theme.mutedText }]}>
+            Start with a product type, then pick a blank for your design.
+          </Text>
+          <View style={styles.typeList}>
+            {MERCH_PRODUCT_CATEGORIES.map((category) => {
+              const meta = PRODUCT_TYPE_META[category],
+                selected = productType === category,
+                count = categoryCounts[category];
+
+              return (
+                <Pressable
+                  accessibilityLabel={`${category}, ${count} products`}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  key={category}
+                  onPress={() => chooseProductType(category)}
+                  style={({ pressed }) => [
+                    styles.typeCard,
+                    {
+                      backgroundColor: theme.muted,
+                      borderColor: selected ? theme.primary : theme.border,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[styles.typeIcon, { backgroundColor: meta.tint }]}
+                  >
+                    <Ionicons
+                      color={theme.primary}
+                      name={meta.icon}
+                      size={24}
+                    />
+                  </View>
+                  <View style={styles.typeText}>
+                    <Text style={[styles.typeTitle, { color: theme.text }]}>
+                      {category}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.typeDescription,
+                        { color: theme.mutedText },
+                      ]}
+                    >
+                      {meta.description}
+                    </Text>
+                    <Text
+                      style={[styles.typeCount, { color: theme.mutedText }]}
+                    >
+                      {count} {count === 1 ? "product" : "products"}
+                    </Text>
+                  </View>
+                  <Ionicons
+                    color={selected ? theme.primary : theme.mutedText}
+                    name={selected ? "checkmark-circle" : "chevron-forward"}
+                    size={20}
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
+        </>
       )}
-
-      <CreationTextField
-        editable={!isSubmitting}
-        label="Design Name"
-        maxLength={200}
-        onChangeText={(value) => {
-          setTitle(value);
-          clearError();
-        }}
-        placeholder="e.g. Midnight Tour Tee"
-        required
-        theme={theme}
-        value={title}
-      />
-      <CreationTextField
-        editable={!isSubmitting}
-        hint="Optional. Shown on the product page."
-        label="Description (Optional)"
-        maxLength={2000}
-        multiline
-        onChangeText={(value) => {
-          setDescription(value);
-          clearError();
-        }}
-        placeholder="Add a short note about this design"
-        theme={theme}
-        value={description}
-      />
-
-      <View style={styles.fieldBlock}>
-        <FieldLabel theme={theme}>Linked Release (Optional)</FieldLabel>
-        <SelectField
-          accessibilityLabel="Linked release"
-          disabled={isSubmitting || projects.length === 0}
-          onChange={(value) => {
-            setProjectLabel(value);
-            clearError();
-          }}
-          options={projectOptions}
-          sheetTitle="Choose a release"
-          value={projectLabel}
-        />
-      </View>
-      <View style={styles.fieldBlock}>
-        <FieldLabel theme={theme}>Linked Track (Optional)</FieldLabel>
-        <SelectField
-          accessibilityLabel="Linked track"
-          disabled={isSubmitting || tracks.length === 0}
-          onChange={(value) => {
-            setTrackLabel(value);
-            clearError();
-          }}
-          options={trackOptions}
-          sheetTitle="Choose a track"
-          value={trackLabel}
-        />
-      </View>
-
-      {errorStepId === "details" ? (
+      {errorStepId === "type" ? (
         <ErrorBanner message={formError} theme={theme} />
       ) : null}
-      <StepFooter
-        nextDisabled={products.length === 0}
-        nextLabel="Next: Artwork"
-        onNext={() => advance("details", "artwork")}
-        theme={theme}
-      />
     </>
   );
+
+  const renderProductStep = () => (
+    <>
+      <View style={styles.catalogTopRow}>
+        <Pressable
+          accessibilityLabel="Change product type"
+          accessibilityRole="button"
+          onPress={() => goToStep("type")}
+          style={({ pressed }) => [
+            styles.catalogTypeChip,
+            {
+              backgroundColor: theme.muted,
+              borderColor: theme.border,
+              opacity: pressed ? 0.82 : 1,
+            },
+          ]}
+        >
+          <Ionicons color={theme.primary} name="swap-horizontal" size={14} />
+          <Text style={[styles.catalogTypeText, { color: theme.primary }]}>
+            {productType ?? "Choose type"}
+          </Text>
+        </Pressable>
+        <Text style={[styles.catalogCount, { color: theme.mutedText }]}>
+          {filteredProducts.length}{" "}
+          {filteredProducts.length === 1 ? "product" : "products"}
+        </Text>
+      </View>
+
+      <View
+        style={[
+          styles.searchField,
+          { backgroundColor: theme.muted, borderColor: theme.border },
+        ]}
+      >
+        <Ionicons color={theme.mutedText} name="search-outline" size={18} />
+        <TextInput
+          accessibilityLabel="Search products"
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={!isSubmitting}
+          onChangeText={setCatalogSearch}
+          placeholder="Search products"
+          placeholderTextColor={theme.mutedText}
+          style={[styles.searchInput, { color: theme.text }]}
+          value={catalogSearch}
+        />
+        {catalogSearch ? (
+          <Pressable
+            accessibilityLabel="Clear search"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => setCatalogSearch("")}
+          >
+            <Ionicons color={theme.mutedText} name="close-circle" size={18} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      {filteredProducts.length === 0 ? (
+        <>
+          <EmptyNote
+            message={
+              products.length === 0
+                ? "No merch products are available right now. Try again later."
+                : "No products match this search. Try another name or category."
+            }
+            theme={theme}
+          />
+          {catalogSearch ? (
+            <CreationButton
+              fullWidth
+              label="Clear search"
+              onPress={() => setCatalogSearch("")}
+              theme={theme}
+              variant="secondary"
+            />
+          ) : null}
+        </>
+      ) : (
+        <View style={styles.catalogGrid}>
+          {filteredProducts.map((product) => {
+            const available = variantsForProduct(variants, product.id),
+              colors = merchVariantColors(available),
+              image = resolveApiUrl(product.image),
+              selected = product.id === resolvedProductId,
+              minCents = Math.max(
+                MIN_MERCH_PRICE_CENTS,
+                product.retailMinCents
+              );
+
+            return (
+              <Pressable
+                accessibilityLabel={`${product.name}, retail ${formatMerchPrice(minCents)} to ${formatMerchPrice(product.retailMaxCents)}`}
+                accessibilityRole="button"
+                key={product.id}
+                onPress={() => {
+                  setDetailProductId(product.id);
+                  void Haptics.selectionAsync();
+                }}
+                style={({ pressed }) => [
+                  styles.catalogCard,
+                  {
+                    backgroundColor: theme.muted,
+                    borderColor: selected ? theme.primary : theme.border,
+                    opacity: pressed ? 0.86 : 1,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.catalogImageWrap,
+                    { backgroundColor: theme.card },
+                  ]}
+                >
+                  {image ? (
+                    <Image
+                      contentFit="contain"
+                      source={{ uri: image }}
+                      style={styles.catalogImage}
+                    />
+                  ) : (
+                    <Ionicons
+                      color={theme.mutedText}
+                      name={PRODUCT_TYPE_META[merchCategory(product)].icon}
+                      size={30}
+                    />
+                  )}
+                  {selected ? (
+                    <View
+                      style={[
+                        styles.catalogSelectedBadge,
+                        { backgroundColor: theme.primary },
+                      ]}
+                    >
+                      <Ionicons color="#FFFFFF" name="checkmark" size={12} />
+                    </View>
+                  ) : null}
+                </View>
+                <View style={styles.catalogCardText}>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.catalogBrand, { color: theme.mutedText }]}
+                  >
+                    {product.brand?.trim() || merchCategory(product)}
+                  </Text>
+                  <Text
+                    numberOfLines={2}
+                    style={[styles.catalogName, { color: theme.text }]}
+                  >
+                    {product.name}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.catalogPrice, { color: theme.mutedText }]}
+                  >
+                    {formatMerchPrice(minCents)} to{" "}
+                    {formatMerchPrice(product.retailMaxCents)}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.catalogMeta, { color: theme.mutedText }]}
+                  >
+                    {available.length > 0
+                      ? `${colors.length} ${colors.length === 1 ? "color" : "colors"} · ${available.length} ${available.length === 1 ? "variant" : "variants"}`
+                      : "Currently unavailable"}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      {errorStepId === "product" ? (
+        <ErrorBanner message={formError} theme={theme} />
+      ) : null}
+    </>
+  );
+
+  const renderDetailsStep = () => {
+    if (!selectedProduct) {
+      return (
+        <>
+          <InfoBanner
+            message="Choose a product blank to start your design."
+            theme={theme}
+          />
+          <CreationButton
+            fullWidth
+            icon="shirt-outline"
+            label="Choose a blank"
+            onPress={() => goToStep("product")}
+            theme={theme}
+            variant="secondary"
+          />
+          {errorStepId === "details" ? (
+            <ErrorBanner message={formError} theme={theme} />
+          ) : null}
+        </>
+      );
+    }
+
+    const productImage = resolveApiUrl(selectedProduct.image),
+      minCents = Math.max(
+        MIN_MERCH_PRICE_CENTS,
+        selectedProduct.retailMinCents
+      );
+
+    return (
+      <>
+        <View
+          style={[
+            styles.selectedProductCard,
+            { backgroundColor: theme.muted, borderColor: theme.border },
+          ]}
+        >
+          {productImage ? (
+            <Image
+              contentFit="contain"
+              source={{ uri: productImage }}
+              style={styles.selectedProductImage}
+            />
+          ) : (
+            <View
+              style={[
+                styles.selectedProductImage,
+                styles.designThumbFallback,
+                { backgroundColor: theme.card },
+              ]}
+            >
+              <Ionicons
+                color={theme.mutedText}
+                name={PRODUCT_TYPE_META[merchCategory(selectedProduct)].icon}
+                size={22}
+              />
+            </View>
+          )}
+          <View style={styles.selectedProductText}>
+            <Text style={[styles.catalogBrand, { color: theme.mutedText }]}>
+              {selectedProduct.brand?.trim() || merchCategory(selectedProduct)}
+            </Text>
+            <Text
+              numberOfLines={2}
+              style={[styles.selectedProductName, { color: theme.text }]}
+            >
+              {selectedProduct.name}
+            </Text>
+            <Text style={[styles.helperText, { color: theme.mutedText }]}>
+              Retail {formatMerchPrice(minCents)} to{" "}
+              {formatMerchPrice(selectedProduct.retailMaxCents)}
+            </Text>
+          </View>
+          <Pressable
+            accessibilityLabel="Change product"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => goToStep("product")}
+            style={styles.changeProductButton}
+          >
+            <Text style={[styles.changeProductText, { color: theme.primary }]}>
+              Change
+            </Text>
+          </Pressable>
+        </View>
+
+        <CreationTextField
+          editable={!isSubmitting}
+          label="Design Name"
+          maxLength={200}
+          onChangeText={(value) => {
+            setTitle(value);
+            clearError();
+          }}
+          placeholder="e.g. Midnight Tour Tee"
+          required
+          theme={theme}
+          value={title}
+        />
+        <CreationTextField
+          editable={!isSubmitting}
+          hint="Optional. Shown on the product page."
+          label="Description (Optional)"
+          maxLength={2000}
+          multiline
+          onChangeText={(value) => {
+            setDescription(value);
+            clearError();
+          }}
+          placeholder="Add a short note about this design"
+          theme={theme}
+          value={description}
+        />
+
+        <View style={styles.fieldBlock}>
+          <FieldLabel theme={theme}>Linked Release (Optional)</FieldLabel>
+          <SelectField
+            accessibilityLabel="Linked release"
+            disabled={isSubmitting || projects.length === 0}
+            onChange={(value) => {
+              setProjectLabel(value);
+              clearError();
+            }}
+            options={projectOptions}
+            sheetTitle="Choose a release"
+            value={projectLabel}
+          />
+        </View>
+        <View style={styles.fieldBlock}>
+          <FieldLabel theme={theme}>Linked Track (Optional)</FieldLabel>
+          <SelectField
+            accessibilityLabel="Linked track"
+            disabled={isSubmitting || tracks.length === 0}
+            onChange={(value) => {
+              setTrackLabel(value);
+              clearError();
+            }}
+            options={trackOptions}
+            sheetTitle="Choose a track"
+            value={trackLabel}
+          />
+        </View>
+
+        {errorStepId === "details" ? (
+          <ErrorBanner message={formError} theme={theme} />
+        ) : null}
+        <StepFooter
+          nextDisabled={products.length === 0}
+          nextLabel="Next: Artwork"
+          onNext={() => advance("details", "artwork")}
+          theme={theme}
+        />
+      </>
+    );
+  };
 
   const renderArtworkStep = () => (
     <>
@@ -1131,6 +1536,12 @@ export function MerchStudioScreen() {
   );
 
   const renderStepContent = (stepId: string) => {
+    if (stepId === "type") {
+      return renderTypeStep();
+    }
+    if (stepId === "product") {
+      return renderProductStep();
+    }
     if (stepId === "details") {
       return renderDetailsStep();
     }
@@ -1145,15 +1556,35 @@ export function MerchStudioScreen() {
 
   const stepItems: StepAccordionItem[] = [
     {
-      completed: Boolean(title.trim() && resolvedProductId),
-      emptySubtitle: "Product, name, and optional links",
+      completed: Boolean(productType),
+      emptySubtitle: "Apparel, accessories, or home and living",
+      icon: "grid-outline",
+      id: "type",
+      summary: productType,
+      title: "Product Type",
+    },
+    {
+      completed: Boolean(resolvedProductId),
+      emptySubtitle: "Pick a blank from the catalog",
       icon: "shirt-outline",
+      id: "product",
+      summary: selectedProduct
+        ? merchProductLabelSafe(selectedProduct)
+        : productType
+          ? `${filteredProducts.length} ${filteredProducts.length === 1 ? "option" : "options"}`
+          : null,
+      title: "Blank Product",
+    },
+    {
+      completed: Boolean(title.trim() && resolvedProductId && selectedProduct),
+      emptySubtitle: "Name, description, and optional links",
+      icon: "create-outline",
       id: "details",
       summary:
         (title.trim() && selectedProduct
           ? `${title.trim()} · ${merchProductLabelSafe(selectedProduct)}`
           : null) || null,
-      title: "Product & Details",
+      title: "Design Details",
     },
     {
       completed: Boolean(artwork && resolvedPrintArea),
@@ -1316,6 +1747,28 @@ export function MerchStudioScreen() {
     );
   };
 
+  const detailImage = resolveApiUrl(detailProduct?.image ?? null),
+    detailColors = merchVariantColors(detailVariants),
+    detailSizes = merchVariantSizes(detailVariants),
+    detailPlacements = merchPlacementLabels(
+      detailProduct as MerchProductLike | undefined
+    ),
+    detailBaseCost = merchBaseCostCents(detailVariants),
+    detailAvailable = detailVariants.length > 0,
+    detailPrintable = (detailProduct?.printAreas?.length ?? 0) > 0,
+    detailCanContinue =
+      Boolean(detailProduct) &&
+      detailAvailable &&
+      detailPrintable &&
+      detailPlacements.length > 0,
+    detailUnavailable = !detailAvailable,
+    detailNoTemplate = !detailPrintable,
+    detailNoPlacements = detailPlacements.length === 0,
+    detailMinCents = Math.max(
+      MIN_MERCH_PRICE_CENTS,
+      detailProduct?.retailMinCents ?? MIN_MERCH_PRICE_CENTS
+    );
+
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
@@ -1345,7 +1798,7 @@ export function MerchStudioScreen() {
             style={{ backgroundColor: theme.background }}
           >
             <CreationPageHeader
-              stepLabel={`Step ${stepNumber} of 4`}
+              stepLabel={`Step ${stepNumber} of ${STEP_IDS.length}`}
               subtitle="Design merch, review mockups, and publish to your store."
               theme={theme}
               title="Merch Studio"
@@ -1397,6 +1850,255 @@ export function MerchStudioScreen() {
           </ScrollView>
         </KeyboardAvoidingView>
       </Container>
+
+      <Modal
+        animationType="fade"
+        onRequestClose={() => setDetailProductId(null)}
+        statusBarTranslucent
+        transparent
+        visible={Boolean(detailProduct)}
+      >
+        <View style={styles.modalRoot}>
+          <Pressable
+            accessible={false}
+            onPress={() => setDetailProductId(null)}
+            style={styles.modalBackdrop}
+          />
+          {detailProduct ? (
+            <View
+              style={[
+                styles.detailSheet,
+                {
+                  backgroundColor: theme.card,
+                  borderColor: theme.border,
+                  paddingBottom: Math.max(18, insets.bottom + 12),
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.detailHeader,
+                  { borderBottomColor: theme.border },
+                ]}
+              >
+                <Text style={[styles.detailTitle, { color: theme.text }]}>
+                  Product Details
+                </Text>
+                <Pressable
+                  accessibilityLabel="Close product details"
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => setDetailProductId(null)}
+                  style={[
+                    styles.detailClose,
+                    {
+                      backgroundColor: theme.muted,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <Ionicons color={theme.mutedText} name="close" size={16} />
+                </Pressable>
+              </View>
+              <ScrollView
+                contentContainerStyle={styles.detailContent}
+                showsVerticalScrollIndicator={false}
+              >
+                <View
+                  style={[
+                    styles.detailImageWrap,
+                    { backgroundColor: theme.muted },
+                  ]}
+                >
+                  {detailImage ? (
+                    <Image
+                      contentFit="contain"
+                      source={{ uri: detailImage }}
+                      style={styles.detailImage}
+                    />
+                  ) : (
+                    <Ionicons
+                      color={theme.mutedText}
+                      name={
+                        PRODUCT_TYPE_META[merchCategory(detailProduct)].icon
+                      }
+                      size={44}
+                    />
+                  )}
+                </View>
+
+                <Text style={[styles.catalogBrand, { color: theme.mutedText }]}>
+                  {detailProduct.brand?.trim() || merchCategory(detailProduct)}
+                </Text>
+                <Text style={[styles.detailName, { color: theme.text }]}>
+                  {detailProduct.name}
+                </Text>
+                <Text
+                  style={[styles.detailDescription, { color: theme.mutedText }]}
+                >
+                  Made to order. Choose a blank and add your artwork.
+                </Text>
+
+                {detailColors.length > 0 ? (
+                  <View style={styles.detailSection}>
+                    <Text
+                      style={[styles.detailLabel, { color: theme.mutedText }]}
+                    >
+                      Colors
+                    </Text>
+                    <View style={styles.swatchRow}>
+                      {detailColors.map((entry) => (
+                        <View
+                          key={entry.color}
+                          style={[
+                            styles.swatchChip,
+                            {
+                              backgroundColor: theme.muted,
+                              borderColor: theme.border,
+                            },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.swatchDot,
+                              {
+                                backgroundColor: resolveSwatchColor(
+                                  entry.colorCode
+                                ),
+                                borderColor: theme.border,
+                              },
+                            ]}
+                          />
+                          <Text
+                            style={[styles.swatchText, { color: theme.text }]}
+                          >
+                            {entry.color}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+
+                {detailSizes.length > 0 ? (
+                  <View style={styles.detailSection}>
+                    <Text
+                      style={[styles.detailLabel, { color: theme.mutedText }]}
+                    >
+                      Available sizes across colors
+                    </Text>
+                    <View style={styles.swatchRow}>
+                      {detailSizes.map((size) => (
+                        <View
+                          key={size}
+                          style={[
+                            styles.sizeChip,
+                            {
+                              backgroundColor: theme.muted,
+                              borderColor: theme.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[styles.swatchText, { color: theme.text }]}
+                          >
+                            {size}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+
+                {detailPlacements.length > 0 ? (
+                  <View style={styles.detailSection}>
+                    <Text
+                      style={[styles.detailLabel, { color: theme.mutedText }]}
+                    >
+                      Print placements
+                    </Text>
+                    <Text style={[styles.detailValue, { color: theme.text }]}>
+                      {detailPlacements.join(" · ")}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View
+                  style={[
+                    styles.detailFooter,
+                    { borderTopColor: theme.border },
+                  ]}
+                >
+                  <Text style={[styles.detailPrice, { color: theme.text }]}>
+                    Retail {formatMerchPrice(detailMinCents)} to{" "}
+                    {formatMerchPrice(detailProduct.retailMaxCents)}
+                  </Text>
+                  {detailBaseCost ? (
+                    <Text
+                      style={[
+                        styles.detailDescription,
+                        { color: theme.mutedText },
+                      ]}
+                    >
+                      Base cost from {formatMerchPrice(detailBaseCost)}. Set
+                      your selling price later.
+                    </Text>
+                  ) : null}
+                  <View style={styles.detailPerkRow}>
+                    <Ionicons
+                      color={theme.primary}
+                      name="checkmark-circle"
+                      size={16}
+                    />
+                    <Text style={[styles.detailValue, { color: theme.text }]}>
+                      No minimum orders
+                    </Text>
+                  </View>
+                  <CreationButton
+                    disabled={!detailCanContinue}
+                    fullWidth
+                    icon="arrow-forward-circle-outline"
+                    label="Continue with this product"
+                    onPress={() => selectProduct(detailProduct)}
+                    theme={theme}
+                  />
+                  {detailUnavailable ? (
+                    <Text
+                      style={[
+                        styles.helperText,
+                        { color: theme.mutedText, textAlign: "center" },
+                      ]}
+                    >
+                      This product is currently out of stock.
+                    </Text>
+                  ) : null}
+                  {detailNoTemplate ? (
+                    <Text
+                      style={[
+                        styles.helperText,
+                        { color: theme.mutedText, textAlign: "center" },
+                      ]}
+                    >
+                      A supported print template is not available for this
+                      product yet.
+                    </Text>
+                  ) : null}
+                  {detailNoPlacements ? (
+                    <Text
+                      style={[
+                        styles.helperText,
+                        { color: theme.mutedText, textAlign: "center" },
+                      ]}
+                    >
+                      Print placements are not available yet.
+                    </Text>
+                  ) : null}
+                </View>
+              </ScrollView>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
     </>
   );
 }
@@ -1406,6 +2108,58 @@ const styles = StyleSheet.create({
   actionRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   artworkThumb: { borderRadius: 10, height: 48, width: 48 },
   cardList: { gap: 10 },
+  catalogBrand: { fontSize: 11, fontWeight: "600", letterSpacing: 0.2 },
+  catalogCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: "hidden",
+    width: "48.5%",
+  },
+  catalogCardText: { gap: 3, padding: 10 },
+  catalogCount: { fontSize: 12, fontWeight: "700" },
+  catalogGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  catalogImage: { height: "100%", width: "100%" },
+  catalogImageWrap: {
+    alignItems: "center",
+    aspectRatio: 1,
+    justifyContent: "center",
+    position: "relative",
+    width: "100%",
+  },
+  catalogMeta: { fontSize: 10.5, fontWeight: "500" },
+  catalogName: { fontSize: 13.5, fontWeight: "800", lineHeight: 18 },
+  catalogPrice: { fontSize: 11.5, fontWeight: "600" },
+  catalogSelectedBadge: {
+    alignItems: "center",
+    borderRadius: 999,
+    height: 22,
+    justifyContent: "center",
+    position: "absolute",
+    right: 8,
+    top: 8,
+    width: 22,
+  },
+  catalogTopRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  catalogTypeChip: {
+    alignItems: "center",
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  catalogTypeText: { fontSize: 12.5, fontWeight: "700" },
+  changeProductButton: { paddingVertical: 4 },
+  changeProductText: { fontSize: 12.5, fontWeight: "700" },
   content: {
     gap: 16,
     paddingBottom: 56,
@@ -1428,6 +2182,54 @@ const styles = StyleSheet.create({
   designThumbFallback: { alignItems: "center", justifyContent: "center" },
   designTitle: { fontSize: 15, fontWeight: "800" },
   designTitleBlock: { flex: 1 },
+  detailClose: {
+    alignItems: "center",
+    borderRadius: 999,
+    borderWidth: 1,
+    height: 32,
+    justifyContent: "center",
+    width: 32,
+  },
+  detailContent: { gap: 10, padding: 18, paddingBottom: 8 },
+  detailDescription: { fontSize: 12.5, fontWeight: "500", lineHeight: 18 },
+  detailFooter: { borderTopWidth: 1, gap: 10, marginTop: 4, paddingTop: 14 },
+  detailHeader: {
+    alignItems: "center",
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingBottom: 12,
+    paddingHorizontal: 18,
+    paddingTop: 14,
+  },
+  detailImage: { height: "100%", width: "100%" },
+  detailImageWrap: {
+    alignItems: "center",
+    aspectRatio: 1,
+    borderRadius: 18,
+    justifyContent: "center",
+    overflow: "hidden",
+    width: "100%",
+  },
+  detailLabel: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    letterSpacing: 0.2,
+    textTransform: "uppercase",
+  },
+  detailName: { fontSize: 20, fontWeight: "800", letterSpacing: -0.4 },
+  detailPerkRow: { alignItems: "center", flexDirection: "row", gap: 6 },
+  detailPrice: { fontSize: 16, fontWeight: "800" },
+  detailSection: { gap: 8, marginTop: 4 },
+  detailSheet: {
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderWidth: 1,
+    maxHeight: "88%",
+    overflow: "hidden",
+  },
+  detailTitle: { fontSize: 16, fontWeight: "800", letterSpacing: -0.2 },
+  detailValue: { fontSize: 13, fontWeight: "600", lineHeight: 18 },
   fieldBlock: { gap: 10 },
   fileCard: {
     alignItems: "center",
@@ -1482,13 +2284,58 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   mockupsTitle: { fontSize: 13.5, fontWeight: "800" },
+  modalBackdrop: {
+    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    bottom: 0,
+    left: 0,
+    position: "absolute",
+    right: 0,
+    top: 0,
+  },
+  modalRoot: { flex: 1, justifyContent: "flex-end" },
   removeButton: {
     alignItems: "center",
     height: 32,
     justifyContent: "center",
     width: 32,
   },
+  searchField: {
+    alignItems: "center",
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    minHeight: 46,
+    paddingHorizontal: 12,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "600",
+    paddingVertical: 10,
+  },
   sectionTitle: { fontSize: 16, fontWeight: "800" },
+  selectedProductCard: {
+    alignItems: "center",
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    padding: 12,
+  },
+  selectedProductImage: {
+    borderRadius: 12,
+    height: 64,
+    width: 56,
+  },
+  selectedProductName: { fontSize: 14.5, fontWeight: "800", lineHeight: 19 },
+  selectedProductText: { flex: 1, gap: 1 },
+  sizeChip: {
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
   statusPill: {
     borderRadius: 999,
     borderWidth: 1,
@@ -1496,7 +2343,40 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   statusText: { fontSize: 10.5, fontWeight: "800", letterSpacing: 0.4 },
+  stepIntro: { fontSize: 13, fontWeight: "500", lineHeight: 19 },
   summaryCard: { borderRadius: 16, borderWidth: 1, gap: 10, padding: 14 },
+  swatchChip: {
+    alignItems: "center",
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  swatchDot: { borderRadius: 999, borderWidth: 1, height: 14, width: 14 },
+  swatchRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  swatchText: { fontSize: 12, fontWeight: "700" },
+  typeCard: {
+    alignItems: "center",
+    borderRadius: 18,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 14,
+    padding: 14,
+  },
+  typeCount: { fontSize: 11.5, fontWeight: "600" },
+  typeDescription: { fontSize: 12.5, fontWeight: "500", lineHeight: 17 },
+  typeIcon: {
+    alignItems: "center",
+    borderRadius: 14,
+    height: 48,
+    justifyContent: "center",
+    width: 48,
+  },
+  typeList: { gap: 10 },
+  typeText: { flex: 1, gap: 2 },
+  typeTitle: { fontSize: 16, fontWeight: "800", letterSpacing: -0.2 },
   variantList: {
     borderRadius: 16,
     borderWidth: 1,

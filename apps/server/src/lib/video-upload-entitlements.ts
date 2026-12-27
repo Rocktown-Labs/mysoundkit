@@ -8,8 +8,8 @@ export interface VideoUploadPolicy {
 }
 
 /**
- * Pro+ uploads earn the verified badge and 4K-ready processing. Everyone else
- * keeps basic processing and no platform badge.
+ * Premium uploads earn the verified badge and 4K-ready processing. Everyone
+ * else keeps basic processing and no platform badge.
  */
 export const resolveVideoUploadPolicy = (
   isPremium: boolean
