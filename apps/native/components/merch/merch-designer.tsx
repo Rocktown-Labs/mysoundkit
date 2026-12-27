@@ -51,6 +51,7 @@ import {
   merchColorGroups,
   merchColorKey,
   merchEditorConfig,
+  merchGroupVariantIds,
   merchPlacementTitle,
   merchSelectionSummary,
   merchSizeGroups,
@@ -459,16 +460,25 @@ function MerchDesignerModalView({
     setDirty(true);
   };
 
-  const selectAllVariants = () => {
-    const nextIds = available
-      .slice(0, MERCH_MAX_VARIANTS)
-      .map((variant) => variant.id);
+  const applyVariantIds = (nextIds: string[]) => {
     setVariantIds(nextIds);
     setPreviewVariant((current) =>
       nextIds.includes(current) ? current : (nextIds[0] ?? "")
     );
     setError("");
     setDirty(true);
+  };
+
+  const selectAllColors = () => {
+    applyVariantIds(
+      merchGroupVariantIds(colorGroups).slice(0, MERCH_MAX_VARIANTS)
+    );
+  };
+
+  const selectAllSizes = () => {
+    applyVariantIds(
+      merchGroupVariantIds(sizeGroups).slice(0, MERCH_MAX_VARIANTS)
+    );
   };
 
   const clearVariants = () => {
@@ -1029,7 +1039,7 @@ function MerchDesignerModalView({
           <View style={styles.variantHeader}>
             <FieldLabel theme={theme}>Variants</FieldLabel>
             <Text style={[styles.variantCount, { color: theme.mutedText }]}>
-              {`${variantIds.length} active`}
+              {`${variantIds.length} selected`}
             </Text>
           </View>
           {available.length === 0 ? (
@@ -1059,8 +1069,8 @@ function MerchDesignerModalView({
               </View>
               <Text style={[styles.helperText, { color: theme.mutedText }]}>
                 {available.length > MERCH_MAX_VARIANTS
-                  ? `This product has ${available.length} variants. A design can include up to ${MERCH_MAX_VARIANTS}; Select all picks the first ${MERCH_MAX_VARIANTS}.`
-                  : "Tap colors or sizes to choose which variants are active."}
+                  ? `This product has ${available.length} in-stock variants. A design can include up to ${MERCH_MAX_VARIANTS}; Select all picks the first ${MERCH_MAX_VARIANTS}.`
+                  : "Only in-stock variants are available. Tap Colors or Sizes to choose what to sell."}
               </Text>
             </>
           )}
@@ -1181,17 +1191,16 @@ function MerchDesignerModalView({
           <VariantPickerSheet
             items={colorGroups.map((group) => ({
               colorCode: group.colorCode,
-              countLabel: `${group.selectedCount}/${group.variants.length}`,
               key: group.color,
               label: group.color,
               state: group.state,
             }))}
             onClear={clearVariants}
             onClose={() => setOpenSheet(null)}
-            onSelectAll={selectAllVariants}
+            onSelectAll={selectAllColors}
             onToggle={toggleColor}
             pending={pending}
-            subtitle="Choose the colors you want to sell. Each color includes its in-stock sizes."
+            subtitle="Only in-stock colors matching your selected sizes are shown. Uncheck any you don't want to sell."
             summary={colorSummary}
             theme={theme}
             title="Colors"
@@ -1199,17 +1208,16 @@ function MerchDesignerModalView({
         ) : openSheet === "sizes" ? (
           <VariantPickerSheet
             items={sizeGroups.map((group) => ({
-              countLabel: `${group.selectedCount}/${group.variants.length}`,
               key: group.size,
               label: group.size,
               state: group.state,
             }))}
             onClear={clearVariants}
             onClose={() => setOpenSheet(null)}
-            onSelectAll={selectAllVariants}
+            onSelectAll={selectAllSizes}
             onToggle={toggleSize}
             pending={pending}
-            subtitle="Choose the sizes you want to sell for the active colors."
+            subtitle="Only in-stock sizes matching your selected colors are shown. Uncheck any you don't want to sell."
             summary={sizeSummary}
             theme={theme}
             title="Sizes"
@@ -1222,7 +1230,6 @@ function MerchDesignerModalView({
 
 interface VariantSheetItem {
   readonly colorCode?: null | string;
-  readonly countLabel: string;
   readonly key: string;
   readonly label: string;
   readonly state: MerchColorGroupState;
@@ -1349,7 +1356,7 @@ function VariantPickerSheet({
             </Text>
             <View style={styles.variantTools}>
               <Pressable
-                accessibilityLabel={`Select all ${plural}`}
+                accessibilityLabel={`Select all available ${plural}`}
                 accessibilityRole="button"
                 disabled={pending || items.length === 0}
                 hitSlop={6}
@@ -1449,11 +1456,6 @@ function VariantPickerSheet({
                     >
                       {item.label}
                     </Text>
-                    <Text
-                      style={[styles.colorCount, { color: theme.mutedText }]}
-                    >
-                      {item.countLabel}
-                    </Text>
                   </Pressable>
                 );
               })
@@ -1498,7 +1500,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 38,
   },
-  colorCount: { fontSize: 11.5, fontWeight: "600" },
   designRoot: { gap: 18 },
   fieldBlock: { gap: 8 },
   fileCard: {

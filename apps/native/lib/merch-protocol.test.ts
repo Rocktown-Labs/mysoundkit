@@ -21,11 +21,13 @@ import {
   merchBaseCostCents,
   merchCategory,
   merchColorGroups,
+  merchColorKey,
   merchDesignMockupsReady,
   merchDesignPublishAction,
   merchDesignReviewStatusLabel,
   merchDesignStatusLabel,
   merchEditorConfig,
+  merchGroupVariantIds,
   merchMediaFormatLabel,
   merchPlacementLabels,
   merchPrintAreaLabel,
@@ -527,13 +529,13 @@ describe("native merch protocol", () => {
     ]);
 
     expect(merchSelectionSummary(groups, "size", "sizes")).toBe(
-      "1 of 3 sizes selected"
+      "1 size selected"
     );
     const allSizeGroups = merchSizeGroups(available, ["v1", "v2", "v3", "v4"]),
       noSizeGroups = merchSizeGroups(available, []),
       singleSizeGroups = merchSizeGroups(available.slice(0, 1), ["v1"]);
     expect(merchSelectionSummary(allSizeGroups, "size", "sizes")).toBe(
-      "All 3 sizes"
+      "All sizes"
     );
     expect(merchSelectionSummary(noSizeGroups, "size", "sizes")).toBe(
       "No sizes selected"
@@ -576,6 +578,66 @@ describe("native merch protocol", () => {
     );
     expect(capped.error).toContain("250");
     expect(capped.variantIds).toHaveLength(250);
+  });
+
+  it("offers only in-stock colors and sizes for a product", () => {
+    const colors = ["Red", "Blue", "Pink", "Yellow", "Green"],
+      sizes = ["XS", "S", "M", "L", "XL", "2XL", "3XL"],
+      variants = [
+        ...colors.flatMap((color) =>
+          sizes.map((size) => ({
+            catalogProductId: "lover-boy-tee",
+            color,
+            id: `${color}-${size}`,
+            inStock: true,
+            name: `Lover Boy Tee ${color} ${size}`,
+            size,
+          }))
+        ),
+        {
+          catalogProductId: "lover-boy-tee",
+          color: "Black",
+          id: "Black-M",
+          inStock: false,
+          name: "Lover Boy Tee Black M",
+          size: "M",
+        },
+        {
+          catalogProductId: "other-tee",
+          color: "Purple",
+          id: "Purple-M",
+          inStock: true,
+          name: "Other Tee Purple M",
+          size: "M",
+        },
+      ],
+      available = variantsForProduct(variants, "lover-boy-tee"),
+      ids = available.map((variant) => variant.id),
+      colorGroups = merchColorGroups(available, ids),
+      sizeGroups = merchSizeGroups(available, ids);
+
+    expect(available).toHaveLength(35);
+    expect(colorGroups.map((group) => [group.color, group.state])).toEqual(
+      colors.map((color) => [color, "all"])
+    );
+    expect(sizeGroups.map((group) => [group.size, group.state])).toEqual(
+      sizes.map((size) => [size, "all"])
+    );
+    expect(merchSelectionSummary(colorGroups, "color", "colors")).toBe(
+      "All colors"
+    );
+    expect(merchSelectionSummary(sizeGroups, "size", "sizes")).toBe(
+      "All sizes"
+    );
+    const twoColors = merchColorGroups(
+      available,
+      available
+        .filter((variant) => ["Red", "Blue"].includes(variant.color ?? ""))
+        .map((variant) => variant.id)
+    );
+    expect(merchSelectionSummary(twoColors, "color", "colors")).toBe(
+      "2 colors selected"
+    );
   });
 
   it("keeps color and size selections intersecting across both sheets", () => {
@@ -648,6 +710,23 @@ describe("native merch protocol", () => {
 
     const fromEmpty = setMerchSizeIncluded(available, [], "", "M", true);
     expect(fromEmpty.variantIds).toEqual(["bm", "wm"]);
+
+    const activeSizeKeys = merchActiveSizeKeys(available, ["bm"]),
+      activeColorKeys = merchActiveColorKeys(available, ["bm"]),
+      visibleColorGroups = merchColorGroups(
+        available.filter((variant) =>
+          activeSizeKeys.has(merchSizeKey(variant))
+        ),
+        ["bm"]
+      ),
+      visibleSizeGroups = merchSizeGroups(
+        available.filter((variant) =>
+          activeColorKeys.has(merchColorKey(variant))
+        ),
+        ["bm"]
+      );
+    expect(merchGroupVariantIds(visibleColorGroups)).toEqual(["bm", "wm"]);
+    expect(merchGroupVariantIds(visibleSizeGroups)).toEqual(["bs", "bm"]);
   });
 
   it("builds, filters, and paginates combined merch and physical product rows", () => {

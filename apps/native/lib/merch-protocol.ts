@@ -599,6 +599,11 @@ export const setMerchSizeIncluded = <T extends MerchVariantLike>(
   return { error: null, previewVariant: nextPreview, variantIds: remaining };
 };
 
+export const merchGroupVariantIds = <T extends MerchVariantLike>(
+  groups: readonly { readonly variants: readonly T[] }[]
+): string[] =>
+  groups.flatMap((group) => group.variants.map((variant) => variant.id));
+
 export const merchSelectionSummary = (
   groups: readonly { readonly state: MerchColorGroupState }[],
   singular: string,
@@ -612,11 +617,9 @@ export const merchSelectionSummary = (
     return `No ${plural} selected`;
   }
   if (selected === groups.length) {
-    return groups.length === 1
-      ? `1 ${singular}`
-      : `All ${groups.length} ${plural}`;
+    return groups.length === 1 ? `1 ${singular}` : `All ${plural}`;
   }
-  return `${selected} of ${groups.length} ${plural} selected`;
+  return `${selected} ${selected === 1 ? singular : plural} selected`;
 };
 
 export const toggleMerchVariantSelection = (
