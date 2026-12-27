@@ -29,7 +29,7 @@ import {
   retryDueEmailDeliveries,
 } from "@/lib/email-delivery";
 import type { EmailDeliveryQueueMessage } from "@/lib/email-delivery";
-import { jsonError } from "@/lib/errors";
+import { jsonError, serializeErrorForLog } from "@/lib/errors";
 import { runMockupPollSweep } from "@/lib/fulfillment-printful";
 import { publishDueLiveRecordings } from "@/lib/live-experience-events";
 import {
@@ -59,6 +59,7 @@ import { publicResponseCache } from "@/middleware/public-response-cache";
 import { securityHeadersMiddleware } from "@/middleware/security-headers";
 import { sessionMiddleware } from "@/middleware/session";
 import {
+  logError,
   logWarn,
   structuredLoggingMiddleware,
 } from "@/middleware/structured-logging";
@@ -293,7 +294,16 @@ app
 app.notFound(notFound);
 // Hono's onError API is callback-based.
 // eslint-disable-next-line promise/prefer-await-to-callbacks
-app.onError((error, c) => jsonError(c, error));
+app.onError((error, c) => {
+  logError({
+    error: serializeErrorForLog(error),
+    event: "request_error",
+    method: c.req.method,
+    path: new URL(c.req.url).pathname,
+    requestId: c.get("requestId") ?? null,
+  });
+  return jsonError(c, error);
+});
 
 const buildWeeklyDigestJobs = (
   workerEnv: AppEnv["Bindings"],
