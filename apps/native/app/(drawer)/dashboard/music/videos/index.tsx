@@ -37,7 +37,7 @@ export default function DashboardVideosScreen() {
         value: String(videos.length),
       },
       {
-        description: "Uploads hosted on SoundKit",
+        description: "Verified Pro+ uploads",
         icon: "shield-checkmark",
         title: "Verified Uploads",
         value: String(verifiedCount),

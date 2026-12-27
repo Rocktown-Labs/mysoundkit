@@ -136,7 +136,31 @@ const artistGet = apiClient.v1.artists[":username"].$get,
     apiClient.v1.messages.conversations[":conversationId"].messages.$post,
   conversationReadPost =
     apiClient.v1.messages.conversations[":conversationId"].read.$post,
-  friendsGet = apiClient.v1.messages.friends.$get;
+  friendsGet = apiClient.v1.messages.friends.$get,
+  // Creation parity endpoints (open verses, battles, live, ads, merch)
+  adCampaignCreatePost = apiClient.v1.ads.campaigns.$post,
+  adCampaignsGet = apiClient.v1.ads.campaigns.$get,
+  adCampaignSubmitPost = apiClient.v1.ads.campaigns[":campaignId"].submit.$post,
+  adsWalletGet = apiClient.v1.ads.wallet.$get,
+  battleChallengePost = apiClient.v1.battles.challenge.$post,
+  battleChallengePatch = apiClient.v1.battles.challenges[":challengeId"].$patch,
+  battleChallengeDelete =
+    apiClient.v1.battles.challenges[":challengeId"].$delete,
+  battleChallengesGet = apiClient.v1.battles.challenges.$get,
+  battleOpponentsGet = apiClient.v1.battles.opponents.$get,
+  liveExperienceCreatePost = apiClient.v1.live.experiences.index.$post,
+  liveExperienceDelete = apiClient.v1.live.experiences[":experienceId"].$delete,
+  liveStreamInputGet = apiClient.v1.live["cloudflare-stream"][":streamId"].$get,
+  listeningPartyCreatePost = apiClient.v1["listening-parties"].index.$post,
+  merchCatalogGet = apiClient.v1.merch.catalog.$get,
+  merchDesignCreatePost = apiClient.v1.merch.designs.$post,
+  merchDesignDelete = apiClient.v1.merch.designs[":id"].$delete,
+  merchDesignPatch = apiClient.v1.merch.designs[":id"].$patch,
+  merchDesignMockupsGet = apiClient.v1.merch.designs[":id"].mockups.$get,
+  merchRetryMockupsPost =
+    apiClient.v1.merch.designs[":id"]["retry-mockups"].$post,
+  openVerseCreatePost = apiClient.v1["open-verses"].index.$post,
+  trackAssetPost = apiClient.v1.tracks[":trackId"].assets.$post;
 
 // ---------------------------------------------------------------------------
 // Types (inferred from the canonical Hono RPC contract)
@@ -238,12 +262,224 @@ export type PhysicalRelease = InferResponseType<
   typeof merchPhysicalReleasesGet,
   200
 >[number];
-export type MerchDesign = InferResponseType<
-  typeof merchDesignsGet,
-  200
->[number];
 export type OpenVersesPage = InferResponseType<typeof openVersesGet, 200>;
 export type OpenVerseListing = OpenVersesPage["items"][number];
+export type CreatedOpenVerseListing = InferResponseType<
+  typeof openVerseCreatePost,
+  201
+>;
+export type TrackAssetBody = InferRequestType<typeof trackAssetPost>["json"];
+
+export type BattleFormat = "best_of_3" | "best_of_5" | "best_of_7";
+export type BattleChallengeStatus =
+  | "accepted"
+  | "canceled"
+  | "declined"
+  | "expired"
+  | "pending";
+export interface BattleChallengeSummary {
+  challengerUsername: string | null;
+  createdAt: string;
+  direction: "incoming" | "outgoing";
+  expiresAt: string;
+  format: BattleFormat;
+  genre: string;
+  id: string;
+  message: string | null;
+  opponentUsername: string | null;
+  proposedDate: string | null;
+  proposedTimeLabel: string | null;
+  status: BattleChallengeStatus;
+}
+export interface BattleChallengesResponse {
+  incoming: BattleChallengeSummary[];
+  outgoing: BattleChallengeSummary[];
+}
+export interface BattleOpponent {
+  genre: string | null;
+  name: string;
+  username: string;
+}
+export interface CreateBattleChallengeBody {
+  format: BattleFormat;
+  genre: string;
+  message?: string;
+  opponentUsername: string;
+  proposedDate?: string;
+  proposedTimeLabel?: string;
+}
+
+export type AdPlacement =
+  | "audio_preroll"
+  | "battle_boost"
+  | "featured_rail"
+  | "sponsored_queue"
+  | "video_overlay"
+  | "video_preroll";
+export type AdCreativeFormat = "audio" | "image" | "video";
+export type AdBillingType = "house" | "prepaid_wallet" | "upfront_recurring";
+export type AdCampaignStatus =
+  | "active"
+  | "draft"
+  | "exhausted_for_today"
+  | "expired"
+  | "paused"
+  | "pending_review"
+  | "rejected";
+export interface AdWalletSummary {
+  balanceCents: number;
+  currency: string;
+}
+export interface AdCampaignSummary {
+  allowConquest: boolean;
+  billingType: AdBillingType;
+  clickthroughUrl: string;
+  creativeFormat: AdCreativeFormat;
+  creativeImageUrl: string | null;
+  creativeUrl: string;
+  dailyBudgetCents: number;
+  dailyImpressionCap: number;
+  endDate: string | null;
+  entityId: string | null;
+  entityType: string | null;
+  id: string;
+  metrics: {
+    clicks: number;
+    cpcCents: number | null;
+    cpmCents: number | null;
+    ctrPercent: number;
+    impressions: number;
+    spendCents: number;
+  };
+  name: string;
+  placement: AdPlacement;
+  startDate: string;
+  status: AdCampaignStatus;
+  targets: { targetCode: string; targetType: "country" | "state" }[];
+}
+export interface CreateAdCampaignBody {
+  allowConquest: boolean;
+  billingType: AdBillingType;
+  clickthroughUrl: string;
+  creativeFormat: AdCreativeFormat;
+  creativeImageUrl?: string;
+  creativeUrl: string;
+  dailyBudgetCents: number;
+  dailyImpressionCap: number;
+  endDate?: string;
+  entityId?: string;
+  entityType?: string;
+  name: string;
+  placement: AdPlacement;
+  startDate?: string;
+  targets: { targetCode: string; targetType: "country" | "state" }[];
+}
+
+export interface MerchCatalogProduct {
+  brand: string | null;
+  id: string;
+  image: string | null;
+  isDiscontinued: boolean;
+  name: string;
+  placements: Record<string, unknown>[];
+  printAreas?: {
+    dpi: number;
+    height: number;
+    placement: string;
+    technique: string;
+    width: number;
+  }[];
+  retailMaxCents: number;
+  retailMinCents: number;
+  type: string | null;
+}
+export interface MerchCatalogVariant {
+  basePriceCents: number;
+  catalogProductId: string;
+  color: string | null;
+  colorCode: string | null;
+  id: string;
+  image: string | null;
+  inStock: boolean;
+  name: string;
+  size: string | null;
+}
+export interface MerchCatalogResponse {
+  products: MerchCatalogProduct[];
+  variants: MerchCatalogVariant[];
+}
+export interface MerchDesign {
+  createdAt: string;
+  description: string | null;
+  designFileObjectKey: string;
+  designFileUrl: string | null;
+  editorConfig?: Record<string, unknown> | null;
+  id: string;
+  mockupCount: number;
+  ownerUserId: string;
+  placement: string;
+  platformFeeBps: number;
+  printfulCatalogProductId: string | null;
+  printfulFileId: string | null;
+  projectId: string | null;
+  publishedAt: string | null;
+  readyMockupCount: number;
+  retailPriceCents: number;
+  status: "archived" | "draft" | "published" | "ready";
+  technique: string;
+  title: string;
+  trackId: string | null;
+}
+export interface MerchMockup {
+  catalogVariantId: string;
+  error: string | null;
+  id: string;
+  mockupUrl: string | null;
+  status: "completed" | "failed" | "pending" | "queued";
+}
+export interface CreateMerchDesignBody {
+  description?: string;
+  designFileObjectKey: string;
+  editorConfig?: Record<string, unknown>;
+  placement: string;
+  printfulCatalogProductId: string;
+  projectId?: string;
+  retailPriceCents: number;
+  technique?: string;
+  title: string;
+  trackId?: string;
+}
+export interface UpdateMerchDesignBody {
+  description?: string;
+  designFileObjectKey?: string;
+  editorConfig?: Record<string, unknown>;
+  placement?: string;
+  retailPriceCents?: number;
+  status?: "archived" | "draft" | "published" | "ready";
+  technique?: string;
+  title?: string;
+}
+
+export interface LiveStreamInput {
+  id: string;
+  playbackUrl: string;
+  rtmpsKey: string;
+  rtmpsUrl: string;
+  srtKey: string;
+  srtUrl: string;
+  status: string;
+  title?: string;
+}
+export type CreateLiveExperienceBody = InferRequestType<
+  typeof liveExperienceCreatePost
+>["json"];
+export type CreateLiveExperienceResponse = InferResponseType<
+  typeof liveExperienceCreatePost,
+  201
+>;
+export type CreateListeningPartyBody = InferRequestType<
+  typeof listeningPartyCreatePost
+>["json"];
 
 export type TrackSummary = InferResponseType<typeof tracksGet, 200>[number];
 export type TrackDetail = InferResponseType<typeof trackGet, 200>;
@@ -1111,8 +1347,18 @@ export const useMerchDesignsQuery = (enabled = true) =>
   useQuery({
     enabled,
     queryFn: async (): Promise<MerchDesign[]> =>
-      rpcJson(await merchDesignsGet()),
+      (await rpcJson(await merchDesignsGet())) as unknown as MerchDesign[],
     queryKey: ["merch", "designs"],
+    refetchInterval: (query) =>
+      query.state.data?.some(
+        (design) =>
+          design.status !== "published" &&
+          design.status !== "archived" &&
+          design.mockupCount > design.readyMockupCount &&
+          Date.now() - new Date(design.createdAt).getTime() < 120_000
+      )
+        ? 5000
+        : false,
   });
 
 export type NativeMerchCategory = "Accessories" | "Apparel" | "Home & living";
@@ -1620,3 +1866,334 @@ export const useFriendsQuery = (enabled = true) =>
       rpcJson(await friendsGet()) as Promise<FriendSummary[]>,
     queryKey: ["messages", "friends"],
   });
+
+// ---------------------------------------------------------------------------
+// Creation parity mutations and queries
+// ---------------------------------------------------------------------------
+
+export const useTrackAssetMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      body,
+      trackId,
+    }: {
+      body: TrackAssetBody;
+      trackId: string;
+    }) => rpcJson(await trackAssetPost({ json: body, param: { trackId } })),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["dashboard", "tracks"],
+      });
+    },
+  });
+};
+
+type OpenVerseCreateBody = InferRequestType<typeof openVerseCreatePost>["json"];
+
+export const useCreateOpenVerseMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (body: OpenVerseCreateBody) =>
+      rpcJson(
+        await openVerseCreatePost({ json: body })
+      ) as Promise<CreatedOpenVerseListing>,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["open-verses"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["dashboard", "tracks"],
+        }),
+      ]);
+    },
+  });
+};
+
+export const useBattleChallengesQuery = (enabled = true) =>
+  useQuery({
+    enabled,
+    queryFn: async () =>
+      rpcJson(await battleChallengesGet()) as Promise<BattleChallengesResponse>,
+    queryKey: ["battles", "challenges"],
+  });
+
+export const useBattleOpponentsQuery = ({
+  genre,
+  q,
+}: {
+  genre: string;
+  q: string;
+}) => {
+  const normalizedQuery = q.trim().replace(/^@+/u, "");
+
+  return useQuery({
+    enabled: normalizedQuery.length >= 2,
+    queryFn: async () =>
+      rpcJson(
+        await battleOpponentsGet({
+          query: {
+            ...(genre ? { genre } : {}),
+            q: normalizedQuery,
+          },
+        })
+      ) as Promise<BattleOpponent[]>,
+    queryKey: ["battle-opponents", genre, normalizedQuery],
+    staleTime: 15_000,
+  });
+};
+
+export const useCreateBattleChallengeMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (body: CreateBattleChallengeBody) =>
+      rpcJson(await battleChallengePost({ json: body })),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["battles", "challenges"],
+      });
+    },
+  });
+};
+
+export const useUpdateBattleChallengeMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      challengeId,
+      status,
+    }: {
+      challengeId: string;
+      status: "accepted" | "canceled" | "declined";
+    }) =>
+      rpcJson(
+        await battleChallengePatch({
+          json: { status },
+          param: { challengeId },
+        })
+      ),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["battles", "challenges"],
+      });
+    },
+  });
+};
+
+export const useDeleteBattleChallengeMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (challengeId: string) =>
+      rpcJson(await battleChallengeDelete({ param: { challengeId } })),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["battles", "challenges"],
+      });
+    },
+  });
+};
+
+export const useCreateListeningPartyMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (body: CreateListeningPartyBody) =>
+      rpcJson(
+        await listeningPartyCreatePost({ json: body })
+      ) as Promise<ListeningPartySummary>,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["listening-parties"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["live", "experiences", "me"],
+        }),
+      ]);
+    },
+  });
+};
+
+export const useDeleteLiveExperienceMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (experienceId: string) =>
+      rpcJson(await liveExperienceDelete({ param: { experienceId } })),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["live", "experiences", "me"],
+        }),
+        queryClient.invalidateQueries({ queryKey: ["listening-parties"] }),
+      ]);
+    },
+  });
+};
+
+export const useCreateLiveExperienceMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (body: CreateLiveExperienceBody) =>
+      rpcJson(
+        await liveExperienceCreatePost({ json: body })
+      ) as Promise<CreateLiveExperienceResponse>,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["live", "experiences", "me"],
+      });
+    },
+  });
+};
+
+export const useLiveStreamInputQuery = (
+  streamId: string | null,
+  enabled = true
+) =>
+  useQuery({
+    enabled: enabled && Boolean(streamId),
+    queryFn: async () =>
+      rpcJson(
+        await liveStreamInputGet({ param: { streamId: streamId ?? "" } })
+      ) as Promise<LiveStreamInput>,
+    queryKey: ["live", "stream-input", streamId],
+    refetchInterval: enabled && streamId ? 5000 : false,
+  });
+
+export const useAdWalletQuery = (enabled = true) =>
+  useQuery({
+    enabled,
+    queryFn: async () =>
+      rpcJson(await adsWalletGet()) as unknown as Promise<AdWalletSummary>,
+    queryKey: ["ads", "wallet"],
+  });
+
+export const useAdCampaignsQuery = (enabled = true) =>
+  useQuery({
+    enabled,
+    queryFn: async () =>
+      (await rpcJson(await adCampaignsGet())) as unknown as AdCampaignSummary[],
+    queryKey: ["ads", "campaigns"],
+  });
+
+export const useCreateAdCampaignMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (body: CreateAdCampaignBody) =>
+      (await rpcJson(
+        await adCampaignCreatePost({
+          json: body as unknown as Record<string, unknown>,
+        })
+      )) as unknown as AdCampaignSummary,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["ads", "campaigns"] });
+    },
+  });
+};
+
+export const useSubmitAdCampaignMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (campaignId: string) =>
+      rpcJson(await adCampaignSubmitPost({ param: { campaignId } })),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["ads", "campaigns"] });
+    },
+  });
+};
+
+export const useMerchCatalogQuery = (enabled = true) =>
+  useQuery({
+    enabled,
+    queryFn: async () =>
+      (await rpcJson(
+        await merchCatalogGet()
+      )) as unknown as MerchCatalogResponse,
+    queryKey: ["merch", "catalog"],
+  });
+
+export const useCreateMerchDesignMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (body: CreateMerchDesignBody) =>
+      (await rpcJson(
+        await merchDesignCreatePost({
+          json: body as unknown as Record<string, unknown>,
+        })
+      )) as unknown as MerchDesign,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["merch", "designs"] });
+    },
+  });
+};
+
+export const useUpdateMerchDesignMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      id,
+      ...body
+    }: UpdateMerchDesignBody & { id: string }) =>
+      (await rpcJson(
+        await merchDesignPatch({
+          json: body as unknown as Record<string, unknown>,
+          param: { id },
+        })
+      )) as unknown as MerchDesign,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["merch", "designs"] });
+    },
+  });
+};
+
+export const useDeleteMerchDesignMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (id: string) =>
+      rpcJson(await merchDesignDelete({ param: { id } })),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["merch", "designs"] });
+    },
+  });
+};
+
+export const useMerchMockupsQuery = (designId: string | null, enabled = true) =>
+  useQuery({
+    enabled: enabled && Boolean(designId),
+    queryFn: async () =>
+      (await rpcJson(
+        await merchDesignMockupsGet({ param: { id: designId ?? "" } })
+      )) as unknown as MerchMockup[],
+    queryKey: ["merch", "designs", designId, "mockups"],
+    refetchInterval: (query) =>
+      query.state.data?.some(
+        (mockup) => mockup.status === "queued" || mockup.status === "pending"
+      )
+        ? 3000
+        : false,
+  });
+
+export const useRetryMerchMockupsMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (designId: string) =>
+      rpcJson(await merchRetryMockupsPost({ param: { id: designId } })),
+    onSuccess: async (_data, designId) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["merch", "designs"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["merch", "designs", designId, "mockups"],
+        }),
+      ]);
+    },
+  });
+};

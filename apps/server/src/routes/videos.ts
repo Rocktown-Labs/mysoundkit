@@ -71,6 +71,7 @@ import {
 import { videoPlaybackSourceType } from "@/lib/video-playback";
 import { loadVideoSchemaCapabilities } from "@/lib/video-schema-capabilities";
 import { resolveVideoThumbnailUrl } from "@/lib/video-thumbnails";
+import { resolveVideoUploadPolicy } from "@/lib/video-upload-entitlements";
 import { resolveActiveOrganizationId, uniqueSlug } from "@/lib/workspace";
 
 const MENTION_PATTERN =
@@ -556,7 +557,14 @@ app.openapi(
     }
 
     const body = c.req.valid("json"),
-      session = c.get("session");
+      session = c.get("session"),
+      entitlements = await resolveEntitlements({
+        session: isAuthenticatedSession(session) ? session : null,
+        user,
+      }),
+      uploadPolicy = resolveVideoUploadPolicy(entitlements.isPremium),
+      canVerifyUploads =
+        uploadPolicy.verifiedOnPlatform && body.sourceProvider === "mux";
 
     if (!isDatabaseConfigured()) {
       return c.json(
@@ -570,7 +578,7 @@ app.openapi(
           sourceTrackId: body.sourceTrackId ?? null,
           status: body.sourceProvider === "mux" ? "pending" : "ready",
           title: body.title,
-          verifiedOnPlatform: body.sourceProvider === "mux",
+          verifiedOnPlatform: canVerifyUploads,
           videoKind: body.videoKind,
         }),
         HttpStatusCodes.CREATED
@@ -612,7 +620,7 @@ app.openapi(
                 })
               : null,
           title: body.title,
-          verifiedOnPlatform: body.sourceProvider === "mux",
+          verifiedOnPlatform: canVerifyUploads,
           videoKind: body.videoKind,
         })
         .returning();
@@ -684,7 +692,13 @@ app.openapi(
       mux = getMuxClient(),
       genreId = await resolveVideoGenreId(db, body.genre),
       releaseAt = body.releaseAt ? new Date(body.releaseAt) : null,
-      publishedAt = releaseAt ?? (body.isPublic ? new Date() : null);
+      publishedAt = releaseAt ?? (body.isPublic ? new Date() : null),
+      entitlements = await resolveEntitlements({
+        session: isAuthenticatedSession(session) ? session : null,
+        user,
+      }),
+      uploadPolicy = resolveVideoUploadPolicy(entitlements.isPremium),
+      canVerifyUploads = uploadPolicy.verifiedOnPlatform;
 
     if (!mux) {
       if (isDatabaseConfigured()) {
@@ -706,7 +720,7 @@ app.openapi(
           sourceTrackId: body.sourceTrackId ?? null,
           status: "ready",
           title: body.title,
-          verifiedOnPlatform: true,
+          verifiedOnPlatform: canVerifyUploads,
           videoKind: body.videoKind,
         });
       }
@@ -733,7 +747,7 @@ app.openapi(
           normalize_audio: true,
           passthrough,
           playback_policies: [body.playbackPolicy],
-          video_quality: "basic",
+          video_quality: uploadPolicy.videoQuality,
         },
         timeout: 60 * 60,
       });
@@ -758,7 +772,7 @@ app.openapi(
       sourceTrackId: body.sourceTrackId ?? null,
       status: "uploading",
       title: body.title,
-      verifiedOnPlatform: true,
+      verifiedOnPlatform: canVerifyUploads,
       videoKind: body.videoKind,
     });
     await db

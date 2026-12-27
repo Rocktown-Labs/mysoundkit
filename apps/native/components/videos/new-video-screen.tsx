@@ -33,6 +33,7 @@ import {
   useDashboardProjectsQuery,
   useDashboardTracksQuery,
   useGenresQuery,
+  useMeEntitlementsQuery,
 } from "@/lib/soundkit-api";
 import { resolveFileSize } from "@/lib/track-upload";
 import { useColorScheme } from "@/lib/use-color-scheme";
@@ -205,6 +206,8 @@ export function NewVideoScreen() {
     genresQuery = useGenresQuery(),
     projectsQuery = useDashboardProjectsQuery(signedIn),
     tracksQuery = useDashboardTracksQuery(signedIn),
+    entitlementsQuery = useMeEntitlementsQuery(signedIn),
+    isPremium = entitlementsQuery.data?.isPremium === true,
     createVideoMutation = useCreateVideoMutation(),
     createDirectUploadMutation = useCreateDirectVideoUploadMutation(),
     scrollRef = useRef<ScrollView>(null);
@@ -1133,20 +1136,52 @@ export function NewVideoScreen() {
 
               <View
                 style={[
-                  styles.infoCallout,
+                  styles.proCallout,
                   {
-                    backgroundColor: "rgba(245, 158, 11, 0.06)",
-                    borderColor: "rgba(245, 158, 11, 0.16)",
+                    backgroundColor: "rgba(184, 163, 255, 0.08)",
+                    borderColor: "rgba(184, 163, 255, 0.24)",
                   },
                 ]}
               >
-                <Ionicons color="#F59E0B" name="sparkles-outline" size={17} />
-                <Text
-                  style={[styles.infoCalloutText, { color: theme.mutedText }]}
-                >
-                  Pro+ members get SoundKit Verified badges and priority
-                  processing for 4K playback.
-                </Text>
+                <View style={styles.proHeader}>
+                  <View
+                    style={[styles.proPill, { backgroundColor: theme.primary }]}
+                  >
+                    <Text
+                      style={[
+                        styles.proPillText,
+                        { color: theme.primaryForeground },
+                      ]}
+                    >
+                      Pro+
+                    </Text>
+                  </View>
+                  <Text style={[styles.proHeaderText, { color: theme.text }]}>
+                    {isPremium
+                      ? "Included with your plan"
+                      : "Included with Pro+"}
+                  </Text>
+                </View>
+                <View style={styles.proRow}>
+                  <Ionicons
+                    color={theme.primary}
+                    name="checkmark-circle"
+                    size={16}
+                  />
+                  <Text style={[styles.proRowText, { color: theme.mutedText }]}>
+                    Verified badge on your video
+                  </Text>
+                </View>
+                <View style={styles.proRow}>
+                  <Ionicons
+                    color={theme.primary}
+                    name="checkmark-circle"
+                    size={16}
+                  />
+                  <Text style={[styles.proRowText, { color: theme.mutedText }]}>
+                    4K uploads
+                  </Text>
+                </View>
               </View>
             </>
           ) : (
@@ -1606,15 +1641,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 62,
   },
-  infoCallout: {
-    alignItems: "center",
-    borderRadius: 14,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 10,
-    padding: 12,
-  },
-  infoCalloutText: { flex: 1, fontSize: 11.5, lineHeight: 16 },
   input: {
     borderRadius: 14,
     borderWidth: 1,
@@ -1675,6 +1701,31 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   primaryButtonText: { fontSize: 15, fontWeight: "800" },
+  proCallout: {
+    borderRadius: 16,
+    borderWidth: 1,
+    gap: 8,
+    padding: 14,
+  },
+  proHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 2,
+  },
+  proHeaderText: { flex: 1, fontSize: 12.5, fontWeight: "700" },
+  proPill: {
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  proPillText: { fontSize: 11, fontWeight: "800", letterSpacing: 0.2 },
+  proRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+  },
+  proRowText: { flex: 1, fontSize: 12.5, lineHeight: 17 },
   progressCard: {
     borderRadius: 16,
     borderWidth: 1,
