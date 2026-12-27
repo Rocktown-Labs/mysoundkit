@@ -242,10 +242,37 @@ if (
     }
     const result = await migratePreviewSchema({ stage: values.stage });
     console.info(JSON.stringify({ applied: result, ok: true }));
-  } catch {
-    console.error(
-      "Preview schema migration failed or was refused; details redacted."
-    );
+  } catch (error) {
+    const safeMessages = new Set([
+      "Only pull-request preview stages may apply this migration.",
+      "Preview isolation settings are invalid.",
+      "Staging database identity verification failed.",
+      "Migration 0066 does not have the reviewed four-step shape.",
+      "Migration 0066 has an unexpected enum change.",
+      "Migration 0066 enum changes differ from the reviewed change.",
+      "Migration 0066 has an unexpected track-column change.",
+      "Staging database identity changed before migration.",
+      "Expected collaborator role anchor is missing.",
+      "Existing collaborator enum order is incompatible.",
+      "Collaborator enum values are not in the reviewed order.",
+      "Existing samples_cleared column is incompatible.",
+    ]);
+    const message = error instanceof Error ? error.message : "";
+    const code =
+      typeof error?.code === "string" && /^[0-9A-Z]{2,5}$/u.test(error.code)
+        ? error.code
+        : undefined;
+    const details = safeMessages.has(message)
+      ? message
+      : "Unexpected connection or database operation failure; details redacted.";
+    const failure = {
+      details,
+      error: "Preview schema migration failed.",
+    };
+    if (code) {
+      failure.sqlstate = code;
+    }
+    console.error(JSON.stringify(failure));
     process.exitCode = 1;
   }
 }
