@@ -24,11 +24,20 @@ const sha256 = MIGRATION_SHA256,
   target = "rocktownlabs/soundkit/main",
   env = {
     DATABASE_URL: "production-fixture",
+    GITHUB_ACTIONS: "true",
+    GITHUB_EVENT_NAME: "push",
+    GITHUB_REF: "refs/heads/master",
+    GITHUB_REPOSITORY: "Rocktown-Labs/mysoundkit",
     SOUNDKIT_DATABASE_TARGET: target,
     SOUNDKIT_ISOLATION_MODE: "enforce",
   };
 
-function fakeClient({ identity = target, enumRows, columnRows = [] } = {}) {
+function fakeClient({
+  identity = target,
+  identityTable = false,
+  enumRows,
+  columnRows = [],
+} = {}) {
   let activeEnums = enumRows ?? [{ enumlabel: "producer", enumsortorder: 3 }];
   const statements = [];
   return {
@@ -37,6 +46,17 @@ function fakeClient({ identity = target, enumRows, columnRows = [] } = {}) {
       end: () => null,
       query: (statement) => {
         statements.push(statement);
+        if (statement.includes("to_regclass")) {
+          return {
+            rows: [
+              {
+                identity_table: identityTable
+                  ? "soundkit_environment.identity"
+                  : null,
+              },
+            ],
+          };
+        }
         if (
           statement.includes("SELECT target FROM soundkit_environment.identity")
         ) {
@@ -108,10 +128,19 @@ test("refuses wrong production target and migration fingerprint before connectin
       readMigration: () => Promise.resolve(migration),
     })
   );
+  await assert.rejects(
+    migrateProductionSchema({
+      createClient,
+      env: { ...env, GITHUB_REF: "refs/heads/feature" },
+      expectedSha256: sha256,
+      migrationId: "0066",
+      readMigration: () => Promise.resolve(migration),
+    })
+  );
   assert.equal(connected, false);
 });
 
-test("applies the migration only after the production identity is verified", async () => {
+test("accepts production databases without the staging-only identity marker", async () => {
   const fake = fakeClient(),
     result = await migrateProductionSchema({
       createClient: () => fake.client,
@@ -170,6 +199,7 @@ test("is a no-op when all migration objects already exist in the reviewed shape"
 test("refuses an incompatible existing production database identity or column", async () => {
   const wrongIdentity = fakeClient({
     identity: "rocktownlabs/soundkit/staging",
+    identityTable: true,
   });
   await assert.rejects(
     migrateProductionSchema({

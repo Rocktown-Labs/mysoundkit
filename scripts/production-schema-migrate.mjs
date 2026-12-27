@@ -82,15 +82,29 @@ function verifyEnvironment(env) {
   if (
     env.SOUNDKIT_ISOLATION_MODE !== "enforce" ||
     env.SOUNDKIT_DATABASE_TARGET !== PRODUCTION_TARGET ||
-    !env.DATABASE_URL
+    !env.DATABASE_URL ||
+    env.GITHUB_ACTIONS !== "true" ||
+    env.GITHUB_REPOSITORY !== "Rocktown-Labs/mysoundkit" ||
+    env.GITHUB_REF !== "refs/heads/master" ||
+    !["push", "workflow_dispatch"].includes(env.GITHUB_EVENT_NAME)
   ) {
     throw new Error(
-      "Production schema migration target is not explicitly pinned."
+      "Production schema migration must run from the guarded master deployment."
     );
   }
 }
 
 async function verifyClientTarget(client) {
+  // Production predates the staging-only environment.identity marker. Check
+  // for that marker safely so a staging URL is refused, and validate its
+  // target if it exists. The protected GitHub production environment supplies
+  // the production DATABASE_URL; verifyEnvironment pins the runner to master.
+  const marker = await client.query(
+    "SELECT to_regclass('soundkit_environment.identity') AS identity_table"
+  );
+  if (!marker.rows[0]?.identity_table) {
+    return;
+  }
   const identity = await client.query(
     "SELECT target FROM soundkit_environment.identity WHERE singleton = true"
   );
@@ -247,6 +261,7 @@ if (
   } catch (error) {
     const safeMessages = new Set([
       "Production schema migration target is not explicitly pinned.",
+      "Production schema migration must run from the guarded master deployment.",
       "Production migration approval does not match migration 0066.",
       "Migration 0066 content differs from the reviewed fingerprint.",
       "Migration 0066 does not have the reviewed four-step shape.",
