@@ -43,6 +43,24 @@ describe("error utilities", () => {
     });
   });
 
+  it("keeps bounded database cause codes and messages for structured logs", () => {
+    const cause = Object.assign(
+        new Error(
+          "column playback_sessions.risk_status does not exist\nDetail: private data"
+        ),
+        { code: "42703" }
+      ),
+      error = new Error("Query failed.", { cause });
+
+    expect(serializeErrorForLog(error)).toMatchObject({
+      cause: {
+        code: "42703",
+        message: "column playback_sessions.risk_status does not exist",
+        name: "Error",
+      },
+    });
+  });
+
   it("keeps internal metadata for structured logs", () => {
     const serialized = serializeErrorForLog(
       new AppError({
