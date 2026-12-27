@@ -49,7 +49,10 @@ import {
   resolveListeningAccess,
   resolveTrackPlaybackAccess,
 } from "@/lib/content-access";
-import { resolveCollaboratorAssignments } from "@/lib/creator-credits";
+import {
+  resolveCollaboratorAssignments,
+  resolveTrackOwnerCollaboratorAssignments,
+} from "@/lib/creator-credits";
 import {
   buildTrackDetail,
   buildTrackSummaries,
@@ -1753,11 +1756,10 @@ app.openapi(
     // collaborators array. The creator stays auto-credited as a Performer.
     if (body.collaborators !== undefined) {
       const replacedAt = new Date(),
-        collaboratorRows = resolveCollaboratorAssignments(body.collaborators, {
-          email: user.email,
-          name: user.name,
-          userId: user.id,
-        }).map((collaborator) => ({
+        collaboratorRows = resolveTrackOwnerCollaboratorAssignments(
+          body.collaborators,
+          existingTrack.ownerUserId
+        ).map((collaborator) => ({
           canDelete: false,
           canEdit: false,
           canUpload: false,

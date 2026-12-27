@@ -674,7 +674,6 @@ app.openapi(
             durationMs: newTrack.durationMs ?? null,
             id: crypto.randomUUID(),
             metadata: {
-              durationMs: newTrack.durationMs ?? null,
               originalFileName: newTrack.fileName ?? newTrack.title,
             },
             mimeType: newTrack.mimeType ?? null,
@@ -1878,9 +1877,11 @@ app.openapi(
     ]);
     const canAccessWorkspaceAsset =
       asset.assetKind !== "release_export" && Boolean(collaborator);
-    if (
-      !(project.ownerUserId === user.id || purchase || canAccessWorkspaceAsset)
-    ) {
+    if (!(
+      project.ownerUserId === user.id ||
+      purchase ||
+      canAccessWorkspaceAsset
+    )) {
       return c.json(unauthorizedMessage, HttpStatusCodes.UNAUTHORIZED);
     }
     if (
@@ -2092,6 +2093,7 @@ app.openapi(
           durationMs: z.number().int().positive().optional(),
           genre: z.string().optional(),
           musicalKey: z.string().optional(),
+          samplesCleared: z.boolean().optional(),
           sourceObjectKey: z.string().min(1),
           title: z.string().trim().min(1).max(160),
         }),
@@ -2218,6 +2220,7 @@ app.openapi(
       ownerUserId: user.id,
       productionStatus: "demo",
       releaseStrategy: "private",
+      samplesCleared: body.samplesCleared ?? false,
       slug: uniqueSlug(body.title),
       title: body.title,
     });
@@ -2229,7 +2232,6 @@ app.openapi(
       durationMs: body.durationMs ?? null,
       id: masterAssetId,
       isCurrent: true,
-      metadata: { durationMs: body.durationMs ?? null },
       mimeType: "audio/*",
       objectKey: body.sourceObjectKey,
       processingVersion: MEDIA_PIPELINE_VERSION,

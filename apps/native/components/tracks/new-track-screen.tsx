@@ -37,6 +37,7 @@ import type {
 import { useAudioPlayerContext } from "@/contexts/audio-player-context";
 import type { PlayerTrack } from "@/contexts/audio-player-context";
 import { MEDIA_BASE_URL, WEB_PUBLIC_URL } from "@/lib/api";
+import { probeAudioDurationMs } from "@/lib/audio-duration-probe";
 import { authClient } from "@/lib/auth-client";
 import { NAV_THEME } from "@/lib/constants";
 import {
@@ -578,9 +579,19 @@ export function NewTrackScreen() {
     setUploadFileSize(formatFileSize(master.size));
 
     try {
-      let trackId = pendingTrackIdRef.current;
-
       setStage("preparing");
+      const masterDurationMs = await probeAudioDurationMs(master.uri);
+
+      if (masterDurationMs === null) {
+        setStage("idle");
+        failWith(
+          "assets",
+          "We couldn't read the audio length. Choose a different audio file to continue."
+        );
+        return;
+      }
+
+      let trackId = pendingTrackIdRef.current;
       if (!trackId) {
         const created = await createTrackMutation.mutateAsync(
           buildTrackPayload(payoutsReady && monetize && samplesCleared)
@@ -680,6 +691,7 @@ export function NewTrackScreen() {
             sizeBytes: uploadedCover.size,
           },
           master: {
+            durationMs: masterDurationMs,
             fileName: uploadedMaster.name,
             mimeType: uploadedMaster.type,
             objectKey: uploadedMaster.key,

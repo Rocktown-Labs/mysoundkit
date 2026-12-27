@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveCollaboratorAssignments } from "./creator-credits";
+import {
+  resolveCollaboratorAssignments,
+  resolveTrackOwnerCollaboratorAssignments,
+} from "./creator-credits";
 
 const creator = {
   email: "maya@example.com",
@@ -61,6 +64,21 @@ describe("resolveCollaboratorAssignments", () => {
       "featured_artist:user-2",
       "songwriter:user-2",
     ]);
+  });
+
+  it("keeps the track owner as Performer when another collaborator edits credits", () => {
+    const rows = resolveTrackOwnerCollaboratorAssignments(
+      [{ name: "Editor", role: "producer", userId: "user-editor" }],
+      "user-owner"
+    );
+
+    expect(rows.map((row) => ({ role: row.role, userId: row.userId }))).toEqual(
+      [
+        { role: "performer", userId: "user-owner" },
+        { role: "producer", userId: "user-editor" },
+      ]
+    );
+    expect(rows[0]?.inviteEmail).toBeNull();
   });
 
   it("credits creator as writer by default when the payload has no collaborators", () => {

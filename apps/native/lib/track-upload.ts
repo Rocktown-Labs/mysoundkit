@@ -181,7 +181,13 @@ const putFileWithProgress = async ({
 
       const xhr = new XMLHttpRequest();
       let settled = false;
-      const cleanup = () => signal?.removeEventListener("abort", handleAbort),
+      const cleanup = () => {
+          signal?.removeEventListener("abort", handleAbort);
+          xhr.onerror = null;
+          xhr.onabort = null;
+          xhr.onload = null;
+          xhr.upload.onprogress = null;
+        },
         finish = (callback: () => void) => {
           if (settled) {
             return;

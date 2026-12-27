@@ -172,3 +172,12 @@ export const resolveCollaboratorAssignments = (
 
   return assignments;
 };
+
+/** Keeps track credit replacement anchored to the track owner, not the editor. */
+export const resolveTrackOwnerCollaboratorAssignments = (
+  collaborators: readonly CollaboratorCreditInput[],
+  ownerUserId: string
+): ResolvedCollaboratorAssignment[] =>
+  resolveCollaboratorAssignments(collaborators, {
+    userId: ownerUserId,
+  });

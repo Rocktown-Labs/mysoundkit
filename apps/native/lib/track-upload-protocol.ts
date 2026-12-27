@@ -544,6 +544,7 @@ export const buildCreateTrackBody = ({
 
 export interface FinalizeAssetUpload {
   readonly assetKind: "cover_art" | "master" | OptionalAudioComponentKind;
+  readonly durationMs?: number;
   readonly metadata?: Record<string, unknown>;
   readonly mimeType: string;
   readonly objectKey: string;
@@ -568,6 +569,7 @@ export const buildFinalizeUploadBody = ({
     sizeBytes?: number;
   };
   master: {
+    durationMs?: number;
     fileName: string;
     mimeType: string;
     objectKey: string;
@@ -612,6 +614,11 @@ export const buildFinalizeUploadBody = ({
       },
       mimeType: master.mimeType || "audio/mpeg",
       objectKey: master.objectKey,
+      ...(typeof master.durationMs === "number" &&
+      Number.isFinite(master.durationMs) &&
+      master.durationMs > 0
+        ? { durationMs: Math.round(master.durationMs) }
+        : {}),
       sizeBytes: master.sizeBytes,
       status: "uploaded" as const,
       storageProvider: "r2" as const,

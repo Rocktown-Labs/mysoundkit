@@ -722,6 +722,7 @@ export function NewProjectScreen() {
         await finalizeMutation.mutateAsync({
           body: buildFinalizeUploadBody({
             master: {
+              durationMs: track.durationMs ?? undefined,
               fileName: uploadedMaster.name,
               mimeType: uploadedMaster.type,
               objectKey: uploadedMaster.key,

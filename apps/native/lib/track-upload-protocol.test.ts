@@ -364,6 +364,7 @@ describe("native track upload protocol", () => {
         sizeBytes: 41_156,
       },
       master: {
+        durationMs: 185_000,
         fileName: "midnight-drive-master.wav",
         mimeType: "audio/wav",
         objectKey: "tracks/user/track/source/master.wav",
@@ -392,6 +393,7 @@ describe("native track upload protocol", () => {
     });
     expect(body.assets[1]).toMatchObject({
       assetKind: "master",
+      durationMs: 185_000,
       metadata: { originalFileName: "midnight-drive-master.wav" },
       sizeBytes: 3_528_078,
       status: "uploaded",
