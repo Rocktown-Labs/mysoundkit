@@ -16,6 +16,8 @@ import {
   formatMerchPriceRange,
   isMerchDesignLocked,
   isPublishedMerchDesign,
+  merchActiveColorKeys,
+  merchActiveSizeKeys,
   merchBaseCostCents,
   merchCategory,
   merchColorGroups,
@@ -29,6 +31,9 @@ import {
   merchPrintAreaLabel,
   merchPrintAreaSummary,
   merchProductLabel,
+  merchSelectionSummary,
+  merchSizeGroups,
+  merchSizeKey,
   merchSwatchColor,
   merchVariantColors,
   merchVariantSizes,
@@ -38,6 +43,7 @@ import {
   parsePriceToCents,
   resizeMerchPosition,
   setMerchColorIncluded,
+  setMerchSizeIncluded,
   supportedPrintAreas,
   toggleMerchVariantSelection,
   updateMerchPositionField,
@@ -471,6 +477,177 @@ describe("native merch protocol", () => {
     expect(
       toggleMerchVariantSelection(["v1", "v2"], "v1", false).variantIds
     ).toEqual(["v2"]);
+  });
+
+  it("groups sizes, toggles size inclusion, and summarizes selections", () => {
+    const available = [
+      {
+        catalogProductId: "tee",
+        color: "Black",
+        id: "v1",
+        inStock: true,
+        name: "Tee Black M",
+        size: "M",
+      },
+      {
+        catalogProductId: "tee",
+        color: "White",
+        id: "v2",
+        inStock: true,
+        name: "Tee White M",
+        size: "M",
+      },
+      {
+        catalogProductId: "tee",
+        color: "Black",
+        id: "v3",
+        inStock: true,
+        name: "Tee Black L",
+        size: "L",
+      },
+      {
+        catalogProductId: "tee",
+        color: "Black",
+        id: "v4",
+        inStock: true,
+        name: "Tee Black One size",
+        size: null,
+      },
+    ];
+    expect(merchSizeKey({ size: " XL " })).toBe("XL");
+    expect(merchSizeKey({ size: null })).toBe("One size");
+
+    const groups = merchSizeGroups(available, ["v1"]);
+    expect(
+      groups.map((group) => [group.size, group.state, group.selectedCount])
+    ).toEqual([
+      ["M", "partial", 1],
+      ["L", "none", 0],
+      ["One size", "none", 0],
+    ]);
+
+    expect(merchSelectionSummary(groups, "size", "sizes")).toBe(
+      "1 of 3 sizes selected"
+    );
+    const allSizeGroups = merchSizeGroups(available, ["v1", "v2", "v3", "v4"]),
+      noSizeGroups = merchSizeGroups(available, []),
+      singleSizeGroups = merchSizeGroups(available.slice(0, 1), ["v1"]);
+    expect(merchSelectionSummary(allSizeGroups, "size", "sizes")).toBe(
+      "All 3 sizes"
+    );
+    expect(merchSelectionSummary(noSizeGroups, "size", "sizes")).toBe(
+      "No sizes selected"
+    );
+    expect(merchSelectionSummary(singleSizeGroups, "size", "sizes")).toBe(
+      "1 size"
+    );
+    expect(merchSelectionSummary([], "size", "sizes")).toBe(
+      "No sizes available"
+    );
+
+    const included = setMerchSizeIncluded(available, ["v3"], "v3", "M", true);
+    expect(included.variantIds).toEqual(["v3", "v1"]);
+    expect(included.previewVariant).toBe("v1");
+
+    const excluded = setMerchSizeIncluded(
+      available,
+      ["v1", "v2", "v3"],
+      "v1",
+      "M",
+      false
+    );
+    expect(excluded.variantIds).toEqual(["v3"]);
+    expect(excluded.previewVariant).toBe("v3");
+
+    const many = Array.from({ length: 251 }, (_, index) => ({
+      catalogProductId: "tee",
+      color: "Black",
+      id: `v${index}`,
+      inStock: true,
+      name: `Variant ${index}`,
+      size: index === 0 ? "XL" : "M",
+    }));
+    const capped = setMerchSizeIncluded(
+      many,
+      many.slice(1).map((variant) => variant.id),
+      "v1",
+      "XL",
+      true
+    );
+    expect(capped.error).toContain("250");
+    expect(capped.variantIds).toHaveLength(250);
+  });
+
+  it("keeps color and size selections intersecting across both sheets", () => {
+    const available = [
+      {
+        catalogProductId: "tee",
+        color: "Black",
+        id: "bs",
+        inStock: true,
+        name: "Tee Black S",
+        size: "S",
+      },
+      {
+        catalogProductId: "tee",
+        color: "Black",
+        id: "bm",
+        inStock: true,
+        name: "Tee Black M",
+        size: "M",
+      },
+      {
+        catalogProductId: "tee",
+        color: "White",
+        id: "ws",
+        inStock: true,
+        name: "Tee White S",
+        size: "S",
+      },
+      {
+        catalogProductId: "tee",
+        color: "White",
+        id: "wm",
+        inStock: true,
+        name: "Tee White M",
+        size: "M",
+      },
+      {
+        catalogProductId: "tee",
+        color: "White",
+        id: "wl",
+        inStock: true,
+        name: "Tee White L",
+        size: "L",
+      },
+    ];
+    expect([...merchActiveColorKeys(available, [])].toSorted()).toEqual([
+      "Black",
+      "White",
+    ]);
+    expect([...merchActiveSizeKeys(available, [])].toSorted()).toEqual([
+      "L",
+      "M",
+      "S",
+    ]);
+    expect([...merchActiveSizeKeys(available, ["bs"])]).toEqual(["S"]);
+    expect([...merchActiveColorKeys(available, ["bs"])]).toEqual(["Black"]);
+
+    const addedColor = setMerchColorIncluded(
+      available,
+      ["bs", "bm"],
+      "bs",
+      "White",
+      true
+    );
+    expect(addedColor.variantIds).toEqual(["bs", "bm", "ws", "wm"]);
+
+    const addedSize = setMerchSizeIncluded(available, ["bs"], "bs", "M", true);
+    expect(addedSize.variantIds).toEqual(["bs", "bm"]);
+    expect(addedSize.previewVariant).toBe("bm");
+
+    const fromEmpty = setMerchSizeIncluded(available, [], "", "M", true);
+    expect(fromEmpty.variantIds).toEqual(["bm", "wm"]);
   });
 
   it("builds, filters, and paginates combined merch and physical product rows", () => {

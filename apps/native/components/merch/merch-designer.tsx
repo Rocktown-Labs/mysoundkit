@@ -20,7 +20,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-  CheckRow,
   CreationButton,
   CreationTextField,
   EmptyNote,
@@ -32,7 +31,11 @@ import type { CreationTheme } from "@/components/creation/creation-controls";
 import { SelectField } from "@/components/creation/select-field";
 import { MerchEditorCanvas } from "@/components/merch/merch-editor-canvas";
 import { MerchReviewStage } from "@/components/merch/merch-review";
-import { resolveMerchError } from "@/components/merch/merch-shared";
+import {
+  MerchProductImage,
+  MerchSheetHeader,
+  resolveMerchError,
+} from "@/components/merch/merch-shared";
 import {
   MAX_MERCH_ARTWORK_BYTES,
   MAX_MERCH_ARTWORK_SIDE,
@@ -43,19 +46,26 @@ import {
   fitMerchArtwork,
   formatMerchPrice,
   isMerchDesignLocked,
+  merchActiveColorKeys,
+  merchActiveSizeKeys,
   merchColorGroups,
+  merchColorKey,
   merchEditorConfig,
   merchPlacementTitle,
+  merchSelectionSummary,
+  merchSizeGroups,
+  merchSizeKey,
   merchSwatchColor,
   parseMerchEditorConfig,
   setMerchColorIncluded,
+  setMerchSizeIncluded,
   supportedPrintAreas,
-  toggleMerchVariantSelection,
   updateMerchPositionField,
   validateMerchDesign,
   variantsForProduct,
 } from "@/lib/merch-protocol";
 import type {
+  MerchColorGroupState,
   MerchDesignFormInput,
   MerchPosition,
   MerchProductLike,
@@ -65,11 +75,7 @@ import {
   useCreateMerchDesignMutation,
   useUpdateMerchDesignMutation,
 } from "@/lib/soundkit-api";
-import type {
-  MerchCatalogResponse,
-  MerchCatalogVariant,
-  MerchDesign,
-} from "@/lib/soundkit-api";
+import type { MerchCatalogResponse, MerchDesign } from "@/lib/soundkit-api";
 import { resolveFileSize, uploadTrackFile } from "@/lib/track-upload";
 import { formatFileSize } from "@/lib/track-upload-protocol";
 
@@ -103,14 +109,10 @@ const textsForPosition = (position: MerchPosition | null): PositionTexts =>
 const placementName = (placement: string): string =>
   merchPlacementTitle(placement);
 
-const variantLabel = (variant: MerchCatalogVariant): string =>
-  variant.name.trim() ||
-  [variant.color, variant.size].filter(Boolean).join(" · ");
-
 /**
  * Full-screen merch designer modal. Artwork upload and placement come first so
- * the user sees visual feedback immediately, followed by colors, product
- * details, variants, and the review/publish stage.
+ * the user sees visual feedback immediately, followed by product details,
+ * color and size pickers, and the review/publish stage.
  */
 export function MerchDesignerModal({
   catalog,
@@ -229,6 +231,7 @@ function MerchDesignerModalView({
     [stage, setStage] = useState<"design" | "review">(
       session.design ? "review" : "design"
     ),
+    [openSheet, setOpenSheet] = useState<"colors" | "sizes" | null>(null),
     [dirty, setDirty] = useState(false),
     [reviewDirty, setReviewDirty] = useState(false),
     [error, setError] = useState(""),
@@ -239,10 +242,36 @@ function MerchDesignerModalView({
     update = useUpdateMerchDesignMutation(),
     pending = isUploading || create.isPending || update.isPending,
     locked = saved ? isMerchDesignLocked(saved) : false,
-    colorGroups = useMemo(
-      () => merchColorGroups(available, variantIds),
+    activeColorKeys = useMemo(
+      () => merchActiveColorKeys(available, variantIds),
       [available, variantIds]
     ),
+    activeSizeKeys = useMemo(
+      () => merchActiveSizeKeys(available, variantIds),
+      [available, variantIds]
+    ),
+    colorGroups = useMemo(
+      () =>
+        merchColorGroups(
+          available.filter((variant) =>
+            activeSizeKeys.has(merchSizeKey(variant))
+          ),
+          variantIds
+        ),
+      [activeSizeKeys, available, variantIds]
+    ),
+    sizeGroups = useMemo(
+      () =>
+        merchSizeGroups(
+          available.filter((variant) =>
+            activeColorKeys.has(merchColorKey(variant))
+          ),
+          variantIds
+        ),
+      [activeColorKeys, available, variantIds]
+    ),
+    colorSummary = merchSelectionSummary(colorGroups, "color", "colors"),
+    sizeSummary = merchSelectionSummary(sizeGroups, "size", "sizes"),
     minCents = Math.max(
       MIN_MERCH_PRICE_CENTS,
       product?.retailMinCents ?? MIN_MERCH_PRICE_CENTS
@@ -394,23 +423,30 @@ function MerchDesignerModalView({
     }
   };
 
-  const toggleVariant = (variantId: string, checked: boolean) => {
-    const result = toggleMerchVariantSelection(variantIds, variantId, checked);
-    if (result.error) {
-      setError(result.error);
-      return;
-    }
-    setVariantIds(result.variantIds);
-    setError("");
-    setDirty(true);
-  };
-
   const toggleColor = (color: string, included: boolean) => {
     const result = setMerchColorIncluded(
       available,
       variantIds,
       previewVariant,
       color,
+      included
+    );
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    setVariantIds(result.variantIds);
+    setPreviewVariant(result.previewVariant);
+    setError("");
+    setDirty(true);
+  };
+
+  const toggleSize = (size: string, included: boolean) => {
+    const result = setMerchSizeIncluded(
+      available,
+      variantIds,
+      previewVariant,
+      size,
       included
     );
     if (result.error) {
@@ -638,7 +674,10 @@ function MerchDesignerModalView({
       (variant) => variant.id === previewVariant
     ),
     previewImage = resolveApiUrl(
-      previewVariantEntry?.image ?? product?.image ?? null
+      previewVariantEntry?.image ??
+        product?.image ??
+        available.find((variant) => variant.image)?.image ??
+        null
     ),
     dpi = artwork && position ? artworkDpiAtPosition(artwork, position) : null,
     previewDirty = dirty && Boolean(saved),
@@ -916,153 +955,27 @@ function MerchDesignerModalView({
         </View>
 
         {available.length > 0 ? (
-          <>
-            <View style={styles.fieldBlock}>
-              <FieldLabel theme={theme}>Blank reference</FieldLabel>
-              <View
-                style={[
-                  styles.referenceCard,
-                  { backgroundColor: theme.muted, borderColor: theme.border },
-                ]}
-              >
-                {previewImage ? (
-                  <Image
-                    contentFit="contain"
-                    source={{ uri: previewImage }}
-                    style={styles.referenceImage}
-                  />
-                ) : (
-                  <View style={styles.referenceFallback}>
-                    <Ionicons
-                      color={theme.mutedText}
-                      name="shirt-outline"
-                      size={26}
-                    />
-                  </View>
-                )}
-                <Text
-                  style={[styles.referenceText, { color: theme.mutedText }]}
-                >
-                  Blank reference. Generate mockups to see your finished
-                  product.
-                </Text>
+          <View style={styles.fieldBlock}>
+            <FieldLabel theme={theme}>Blank reference</FieldLabel>
+            <View
+              style={[
+                styles.referenceCard,
+                { backgroundColor: theme.muted, borderColor: theme.border },
+              ]}
+            >
+              <View style={styles.referenceImageWrap}>
+                <MerchProductImage
+                  accessibilityLabel="Blank product reference"
+                  iconSize={26}
+                  theme={theme}
+                  uri={previewImage || null}
+                />
               </View>
-            </View>
-
-            <View style={styles.fieldBlock}>
-              <FieldLabel theme={theme}>Colors to sell</FieldLabel>
-              <ScrollView
-                contentContainerStyle={styles.colorList}
-                nestedScrollEnabled
-                showsVerticalScrollIndicator={false}
-                style={styles.colorScroll}
-              >
-                {colorGroups.map((group) => {
-                  const previewed = group.variants.some(
-                      (variant) => variant.id === previewVariant
-                    ),
-                    swatch = merchSwatchColor(group.colorCode);
-                  return (
-                    <View
-                      key={group.color}
-                      style={[
-                        styles.colorRow,
-                        {
-                          backgroundColor: theme.muted,
-                          borderColor: previewed ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <Pressable
-                        accessibilityLabel={`Include ${group.color}`}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{
-                          checked:
-                            group.state === "all"
-                              ? true
-                              : group.state === "partial"
-                                ? "mixed"
-                                : false,
-                          disabled: pending,
-                        }}
-                        disabled={pending}
-                        hitSlop={6}
-                        onPress={() =>
-                          toggleColor(group.color, group.state !== "all")
-                        }
-                        style={[
-                          styles.checkbox,
-                          {
-                            backgroundColor:
-                              group.state === "all"
-                                ? theme.primary
-                                : group.state === "partial"
-                                  ? `${theme.primary}33`
-                                  : "transparent",
-                            borderColor:
-                              group.state === "none"
-                                ? theme.border
-                                : theme.primary,
-                          },
-                        ]}
-                      >
-                        {group.state === "all" ? (
-                          <Ionicons
-                            color={theme.primaryForeground}
-                            name="checkmark"
-                            size={15}
-                          />
-                        ) : group.state === "partial" ? (
-                          <Ionicons
-                            color={theme.primary}
-                            name="remove"
-                            size={15}
-                          />
-                        ) : null}
-                      </Pressable>
-                      <Pressable
-                        accessibilityLabel={`Preview ${group.color}`}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: previewed }}
-                        onPress={() =>
-                          setPreviewVariant(group.previewVariantId)
-                        }
-                        style={styles.colorPreviewButton}
-                      >
-                        <View
-                          style={[
-                            styles.swatchDot,
-                            {
-                              backgroundColor: swatch ?? theme.card,
-                              borderColor: theme.border,
-                            },
-                          ]}
-                        />
-                        <Text
-                          numberOfLines={1}
-                          style={[styles.colorName, { color: theme.text }]}
-                        >
-                          {group.color}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.colorCount,
-                            { color: theme.mutedText },
-                          ]}
-                        >
-                          {group.selectedCount}/{group.variants.length}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  );
-                })}
-              </ScrollView>
-              <Text style={[styles.helperText, { color: theme.mutedText }]}>
-                Select colors to sell, preview each blank, then adjust sizes
-                below.
+              <Text style={[styles.referenceText, { color: theme.mutedText }]}>
+                Blank reference. Generate mockups to see your finished product.
               </Text>
             </View>
-          </>
+          </View>
         ) : null}
 
         <View style={styles.fieldBlock}>
@@ -1114,67 +1027,42 @@ function MerchDesignerModalView({
 
         <View style={styles.fieldBlock}>
           <View style={styles.variantHeader}>
-            <FieldLabel theme={theme}>
-              {`Available variants (${variantIds.length} selected)`}
-            </FieldLabel>
-            <View style={styles.variantTools}>
-              <Pressable
-                accessibilityLabel="Select all variants"
-                accessibilityRole="button"
-                disabled={pending || available.length === 0}
-                hitSlop={6}
-                onPress={selectAllVariants}
-              >
-                <Text style={[styles.variantTool, { color: theme.primary }]}>
-                  Select all
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityLabel="Clear variants"
-                accessibilityRole="button"
-                disabled={pending || variantIds.length === 0}
-                hitSlop={6}
-                onPress={clearVariants}
-              >
-                <Text style={[styles.variantTool, { color: theme.primary }]}>
-                  Clear
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-          {available.length > MERCH_MAX_VARIANTS ? (
-            <Text style={[styles.helperText, { color: theme.mutedText }]}>
-              {`This product has ${available.length} variants. A design can include up to ${MERCH_MAX_VARIANTS}; Select all picks the first ${MERCH_MAX_VARIANTS}.`}
+            <FieldLabel theme={theme}>Variants</FieldLabel>
+            <Text style={[styles.variantCount, { color: theme.mutedText }]}>
+              {`${variantIds.length} active`}
             </Text>
-          ) : null}
+          </View>
           {available.length === 0 ? (
             <EmptyNote
               message="No in-stock variants are available for this product."
               theme={theme}
             />
           ) : (
-            <ScrollView
-              contentContainerStyle={styles.variantList}
-              nestedScrollEnabled
-              showsVerticalScrollIndicator={false}
-              style={[
-                styles.variantScroll,
-                { backgroundColor: theme.muted, borderColor: theme.border },
-              ]}
-            >
-              {available.map((variant) => {
-                const checked = variantIds.includes(variant.id);
-                return (
-                  <CheckRow
-                    checked={checked}
-                    key={variant.id}
-                    label={variantLabel(variant)}
-                    onToggle={() => toggleVariant(variant.id, !checked)}
-                    theme={theme}
-                  />
-                );
-              })}
-            </ScrollView>
+            <>
+              <View style={styles.variantSelectors}>
+                <VariantSelectorRow
+                  disabled={pending}
+                  icon="color-palette-outline"
+                  label="Colors"
+                  onPress={() => setOpenSheet("colors")}
+                  summary={colorSummary}
+                  theme={theme}
+                />
+                <VariantSelectorRow
+                  disabled={pending}
+                  icon="resize-outline"
+                  label="Sizes"
+                  onPress={() => setOpenSheet("sizes")}
+                  summary={sizeSummary}
+                  theme={theme}
+                />
+              </View>
+              <Text style={[styles.helperText, { color: theme.mutedText }]}>
+                {available.length > MERCH_MAX_VARIANTS
+                  ? `This product has ${available.length} variants. A design can include up to ${MERCH_MAX_VARIANTS}; Select all picks the first ${MERCH_MAX_VARIANTS}.`
+                  : "Tap colors or sizes to choose which variants are active."}
+              </Text>
+            </>
           )}
         </View>
 
@@ -1288,6 +1176,298 @@ function MerchDesignerModalView({
             )}
           </ScrollView>
         </KeyboardAvoidingView>
+
+        {openSheet === "colors" ? (
+          <VariantPickerSheet
+            items={colorGroups.map((group) => ({
+              colorCode: group.colorCode,
+              countLabel: `${group.selectedCount}/${group.variants.length}`,
+              key: group.color,
+              label: group.color,
+              state: group.state,
+            }))}
+            onClear={clearVariants}
+            onClose={() => setOpenSheet(null)}
+            onSelectAll={selectAllVariants}
+            onToggle={toggleColor}
+            pending={pending}
+            subtitle="Choose the colors you want to sell. Each color includes its in-stock sizes."
+            summary={colorSummary}
+            theme={theme}
+            title="Colors"
+          />
+        ) : openSheet === "sizes" ? (
+          <VariantPickerSheet
+            items={sizeGroups.map((group) => ({
+              countLabel: `${group.selectedCount}/${group.variants.length}`,
+              key: group.size,
+              label: group.size,
+              state: group.state,
+            }))}
+            onClear={clearVariants}
+            onClose={() => setOpenSheet(null)}
+            onSelectAll={selectAllVariants}
+            onToggle={toggleSize}
+            pending={pending}
+            subtitle="Choose the sizes you want to sell for the active colors."
+            summary={sizeSummary}
+            theme={theme}
+            title="Sizes"
+          />
+        ) : null}
+      </View>
+    </Modal>
+  );
+}
+
+interface VariantSheetItem {
+  readonly colorCode?: null | string;
+  readonly countLabel: string;
+  readonly key: string;
+  readonly label: string;
+  readonly state: MerchColorGroupState;
+}
+
+function VariantSelectorRow({
+  disabled,
+  icon,
+  label,
+  onPress,
+  summary,
+  theme,
+}: {
+  readonly disabled: boolean;
+  readonly icon: "color-palette-outline" | "resize-outline";
+  readonly label: string;
+  readonly onPress: () => void;
+  readonly summary: string;
+  readonly theme: CreationTheme;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={`${label}: ${summary}. Choose ${label.toLowerCase()}`}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={() => {
+        void Haptics.selectionAsync();
+        onPress();
+      }}
+      style={({ pressed }) => [
+        styles.selectorRow,
+        {
+          backgroundColor: theme.muted,
+          borderColor: theme.border,
+          opacity: disabled ? 0.5 : pressed ? 0.82 : 1,
+        },
+      ]}
+    >
+      <View
+        style={[
+          styles.selectorIcon,
+          { backgroundColor: theme.card, borderColor: theme.border },
+        ]}
+      >
+        <Ionicons color={theme.text} name={icon} size={18} />
+      </View>
+      <View style={styles.selectorText}>
+        <Text style={[styles.selectorLabel, { color: theme.mutedText }]}>
+          {label}
+        </Text>
+        <Text style={[styles.selectorValue, { color: theme.text }]}>
+          {summary}
+        </Text>
+      </View>
+      <Ionicons color={theme.mutedText} name="chevron-down" size={18} />
+    </Pressable>
+  );
+}
+
+function VariantPickerSheet({
+  items,
+  onClear,
+  onClose,
+  onSelectAll,
+  onToggle,
+  pending,
+  subtitle,
+  summary,
+  theme,
+  title,
+}: {
+  readonly items: readonly VariantSheetItem[];
+  readonly onClear: () => void;
+  readonly onClose: () => void;
+  readonly onSelectAll: () => void;
+  readonly onToggle: (key: string, included: boolean) => void;
+  readonly pending: boolean;
+  readonly subtitle: string;
+  readonly summary: string;
+  readonly theme: CreationTheme;
+  readonly title: string;
+}) {
+  const insets = useSafeAreaInsets(),
+    plural = title.toLowerCase();
+
+  return (
+    <Modal animationType="slide" onRequestClose={onClose} transparent visible>
+      <View style={styles.sheetOverlay}>
+        <Pressable
+          accessibilityLabel={`Close ${plural} picker`}
+          accessibilityRole="button"
+          onPress={onClose}
+          style={styles.sheetBackdrop}
+        />
+        <View
+          accessibilityViewIsModal
+          style={[
+            styles.sheetPanel,
+            {
+              backgroundColor: theme.background,
+              borderColor: theme.border,
+              paddingBottom: Math.max(insets.bottom, 16),
+            },
+          ]}
+        >
+          <View style={styles.sheetHandleWrap}>
+            <View
+              style={[styles.sheetHandle, { backgroundColor: theme.border }]}
+            />
+          </View>
+          <View style={styles.sheetHeaderWrap}>
+            <MerchSheetHeader
+              closeLabel={`Close ${plural} picker`}
+              onClose={onClose}
+              subtitle={subtitle}
+              theme={theme}
+              title={title}
+            />
+          </View>
+          <View style={styles.sheetToolRow}>
+            <Text style={[styles.sheetSummary, { color: theme.mutedText }]}>
+              {summary}
+            </Text>
+            <View style={styles.variantTools}>
+              <Pressable
+                accessibilityLabel={`Select all ${plural}`}
+                accessibilityRole="button"
+                disabled={pending || items.length === 0}
+                hitSlop={6}
+                onPress={onSelectAll}
+              >
+                <Text style={[styles.variantTool, { color: theme.primary }]}>
+                  Select all
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityLabel={`Clear ${plural}`}
+                accessibilityRole="button"
+                disabled={pending}
+                hitSlop={6}
+                onPress={onClear}
+              >
+                <Text style={[styles.variantTool, { color: theme.primary }]}>
+                  Clear
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+          <ScrollView
+            contentContainerStyle={styles.sheetList}
+            showsVerticalScrollIndicator={false}
+          >
+            {items.length === 0 ? (
+              <EmptyNote message={`No ${plural} available.`} theme={theme} />
+            ) : (
+              items.map((item) => {
+                const checked = item.state === "all",
+                  partial = item.state === "partial",
+                  swatch = merchSwatchColor(item.colorCode);
+                return (
+                  <Pressable
+                    accessibilityLabel={`${checked ? "Remove" : "Include"} ${item.label}`}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{
+                      checked: partial ? "mixed" : checked,
+                      disabled: pending,
+                    }}
+                    disabled={pending}
+                    key={item.key}
+                    onPress={() => onToggle(item.key, !checked)}
+                    style={({ pressed }) => [
+                      styles.sheetRow,
+                      {
+                        backgroundColor: theme.muted,
+                        borderColor:
+                          checked || partial ? theme.primary : theme.border,
+                        opacity: pending ? 0.5 : pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.checkbox,
+                        {
+                          backgroundColor: checked
+                            ? theme.primary
+                            : partial
+                              ? `${theme.primary}33`
+                              : "transparent",
+                          borderColor:
+                            checked || partial ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      {checked ? (
+                        <Ionicons
+                          color={theme.primaryForeground}
+                          name="checkmark"
+                          size={15}
+                        />
+                      ) : partial ? (
+                        <Ionicons
+                          color={theme.primary}
+                          name="remove"
+                          size={15}
+                        />
+                      ) : null}
+                    </View>
+                    {item.colorCode === undefined ? null : (
+                      <View
+                        style={[
+                          styles.sheetSwatch,
+                          {
+                            backgroundColor: swatch ?? theme.card,
+                            borderColor: theme.border,
+                          },
+                        ]}
+                      />
+                    )}
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.sheetRowLabel, { color: theme.text }]}
+                    >
+                      {item.label}
+                    </Text>
+                    <Text
+                      style={[styles.colorCount, { color: theme.mutedText }]}
+                    >
+                      {item.countLabel}
+                    </Text>
+                  </Pressable>
+                );
+              })
+            )}
+          </ScrollView>
+          <View style={styles.sheetFooter}>
+            <CreationButton
+              fullWidth
+              label="Done"
+              onPress={onClose}
+              theme={theme}
+            />
+          </View>
+        </View>
       </View>
     </Modal>
   );
@@ -1319,24 +1499,6 @@ const styles = StyleSheet.create({
     width: 38,
   },
   colorCount: { fontSize: 11.5, fontWeight: "600" },
-  colorList: { gap: 8 },
-  colorName: { flex: 1, fontSize: 13.5, fontWeight: "700" },
-  colorPreviewButton: {
-    alignItems: "center",
-    flex: 1,
-    flexDirection: "row",
-    gap: 10,
-  },
-  colorRow: {
-    alignItems: "center",
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-  colorScroll: { maxHeight: 232 },
   designRoot: { gap: 18 },
   fieldBlock: { gap: 8 },
   fileCard: {
@@ -1411,13 +1573,13 @@ const styles = StyleSheet.create({
     gap: 12,
     padding: 12,
   },
-  referenceFallback: {
+  referenceImageWrap: {
     alignItems: "center",
     height: 80,
     justifyContent: "center",
+    overflow: "hidden",
     width: 58,
   },
-  referenceImage: { height: 80, width: 58 },
   referenceText: { flex: 1, fontSize: 12, fontWeight: "500", lineHeight: 17 },
   scrollContent: {
     gap: 16,
@@ -1426,20 +1588,78 @@ const styles = StyleSheet.create({
     paddingTop: 16,
   },
   sectionCard: { borderRadius: 18, borderWidth: 1, gap: 10, padding: 14 },
+  selectorIcon: {
+    alignItems: "center",
+    borderRadius: 12,
+    borderWidth: 1,
+    height: 38,
+    justifyContent: "center",
+    width: 38,
+  },
+  selectorLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+  },
+  selectorRow: {
+    alignItems: "center",
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  selectorText: { flex: 1, gap: 2 },
+  selectorValue: { fontSize: 14.5, fontWeight: "700" },
+  sheetBackdrop: { flex: 1 },
+  sheetFooter: { paddingHorizontal: 18, paddingTop: 12 },
+  sheetHandle: { borderRadius: 999, height: 4, width: 40 },
+  sheetHandleWrap: { alignItems: "center", paddingBottom: 10, paddingTop: 10 },
+  sheetHeaderWrap: { paddingHorizontal: 18 },
+  sheetList: { gap: 8, paddingBottom: 8, paddingHorizontal: 18 },
+  sheetOverlay: {
+    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  sheetPanel: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderWidth: 1,
+    maxHeight: "82%",
+    paddingTop: 2,
+  },
+  sheetRow: {
+    alignItems: "center",
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  sheetRowLabel: { flex: 1, fontSize: 14, fontWeight: "700" },
+  sheetSummary: { flex: 1, fontSize: 12.5, fontWeight: "600" },
+  sheetSwatch: { borderRadius: 999, borderWidth: 1, height: 22, width: 22 },
+  sheetToolRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+    justifyContent: "space-between",
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+  },
   stageMessage: { gap: 12 },
-  swatchDot: { borderRadius: 999, borderWidth: 1, height: 22, width: 22 },
+  variantCount: { fontSize: 12, fontWeight: "600" },
   variantHeader: {
     alignItems: "center",
     flexDirection: "row",
     gap: 8,
     justifyContent: "space-between",
   },
-  variantList: { gap: 2, padding: 10 },
-  variantScroll: {
-    borderRadius: 16,
-    borderWidth: 1,
-    maxHeight: 248,
-  },
+  variantSelectors: { gap: 8 },
   variantTool: { fontSize: 12.5, fontWeight: "700" },
   variantTools: { flexDirection: "row", gap: 14 },
 });

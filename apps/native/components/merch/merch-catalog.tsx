@@ -2,7 +2,6 @@
 /* eslint-disable one-var, sort-vars, complexity, no-nested-ternary, react/preserve-manual-memoization, react-hooks/exhaustive-deps */
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { Image } from "expo-image";
 import { useMemo, useState } from "react";
 import {
   Modal,
@@ -23,6 +22,7 @@ import {
 import type { CreationTheme } from "@/components/creation/creation-controls";
 import {
   MerchChip,
+  MerchProductImage,
   MerchSearchField,
   MerchSheetHeader,
   resolveMerchError,
@@ -187,7 +187,11 @@ export function MerchCatalogView({
                       .filter((color): color is string => Boolean(color))
                   ),
                 ],
-                image = catalogImageUrl(product.image);
+                image =
+                  catalogImageUrl(product.image) ||
+                  catalogImageUrl(
+                    available.find((variant) => variant.image)?.image
+                  );
               return (
                 <Pressable
                   accessibilityLabel={`${product.name}, ${formatMerchPriceRange(product.retailMinCents, product.retailMaxCents)}`}
@@ -208,19 +212,13 @@ export function MerchCatalogView({
                       { backgroundColor: theme.muted },
                     ]}
                   >
-                    {image ? (
-                      <Image
-                        contentFit="contain"
-                        source={{ uri: image }}
-                        style={styles.cardImage}
-                      />
-                    ) : (
-                      <Ionicons
-                        color={theme.mutedText}
-                        name="shirt-outline"
-                        size={30}
-                      />
-                    )}
+                    <MerchProductImage
+                      accessibilityLabel={`${product.name} blank product`}
+                      iconSize={30}
+                      label="Photo unavailable"
+                      theme={theme}
+                      uri={image || null}
+                    />
                     <View
                       style={[
                         styles.cardArrow,
@@ -343,7 +341,11 @@ function CatalogDetailsModal({
     baseCost = merchBaseCostCents(available),
     canContinue =
       available.length > 0 && placements.length > 0 && printAreas.length > 0,
-    image = catalogImageUrl(selectedVariant?.image ?? product.image);
+    image = catalogImageUrl(
+      selectedVariant?.image ??
+        product.image ??
+        available.find((variant) => variant.image)?.image
+    );
 
   return (
     <Modal
@@ -381,19 +383,13 @@ function CatalogDetailsModal({
               { backgroundColor: theme.muted, borderColor: theme.border },
             ]}
           >
-            {image ? (
-              <Image
-                contentFit="contain"
-                source={{ uri: image }}
-                style={styles.detailImage}
-              />
-            ) : (
-              <Ionicons
-                color={theme.mutedText}
-                name="shirt-outline"
-                size={44}
-              />
-            )}
+            <MerchProductImage
+              accessibilityLabel={`${product.name} blank product`}
+              iconSize={44}
+              label="Product photo unavailable"
+              theme={theme}
+              uri={image || null}
+            />
           </View>
 
           <Text style={[styles.detailBrand, { color: theme.mutedText }]}>

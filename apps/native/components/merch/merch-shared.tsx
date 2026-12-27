@@ -2,6 +2,8 @@
 /* eslint-disable one-var, sort-vars, react/purity, no-nested-ternary, no-void */
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { Image } from "expo-image";
+import { useState } from "react";
 import type { ComponentProps } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
@@ -59,6 +61,66 @@ export const statusColor = (status: string): string => {
   }
   return "#9A9A9A";
 };
+
+/**
+ * Renders a catalog blank or mockup photo with a real fallback when the remote
+ * image is missing or fails to load, so cards never become empty squares.
+ */
+export function MerchProductImage({
+  accessibilityLabel,
+  contentFit = "contain",
+  iconSize = 30,
+  label,
+  theme,
+  uri,
+}: {
+  readonly accessibilityLabel: string;
+  readonly contentFit?: "contain" | "cover";
+  readonly iconSize?: number;
+  readonly label?: string;
+  readonly theme: CreationTheme;
+  readonly uri: null | string;
+}) {
+  const [failedUri, setFailedUri] = useState<null | string>(null),
+    failed = !uri || failedUri === uri;
+
+  if (failed) {
+    return (
+      <View
+        accessible
+        accessibilityLabel={accessibilityLabel}
+        style={styles.imageFallback}
+      >
+        <Ionicons
+          color={theme.mutedText}
+          name="shirt-outline"
+          size={iconSize}
+        />
+        {label ? (
+          <Text
+            numberOfLines={2}
+            style={[styles.imageFallbackText, { color: theme.mutedText }]}
+          >
+            {label}
+          </Text>
+        ) : null}
+      </View>
+    );
+  }
+
+  return (
+    <Image
+      accessibilityLabel={accessibilityLabel}
+      accessible
+      cachePolicy="memory-disk"
+      contentFit={contentFit}
+      onError={() => setFailedUri(uri)}
+      source={{ uri }}
+      style={styles.productImage}
+      transition={150}
+    />
+  );
+}
 
 export function MerchSheetHeader({
   closeLabel = "Close",
@@ -227,6 +289,21 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 38,
   },
+  imageFallback: {
+    alignItems: "center",
+    flex: 1,
+    gap: 8,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    width: "100%",
+  },
+  imageFallbackText: {
+    fontSize: 11.5,
+    fontWeight: "600",
+    lineHeight: 15,
+    textAlign: "center",
+  },
+  productImage: { height: "100%", width: "100%" },
   searchField: {
     alignItems: "center",
     borderRadius: 14,

@@ -429,6 +429,43 @@ export const merchColorGroups = <T extends MerchVariantLike>(
   });
 };
 
+/**
+ * Colors that currently have at least one selected variant. When nothing is
+ * selected yet the whole product is the active pool, so checking either
+ * dimension from an empty selection starts with every option in that group.
+ */
+export const merchActiveColorKeys = <T extends MerchVariantLike>(
+  available: readonly T[],
+  variantIds: readonly string[]
+): Set<string> => {
+  const selected = new Set(variantIds),
+    active = new Set<string>();
+  for (const variant of available) {
+    if (selected.has(variant.id)) {
+      active.add(merchColorKey(variant));
+    }
+  }
+  return active.size > 0
+    ? active
+    : new Set(available.map((variant) => merchColorKey(variant)));
+};
+
+export const merchActiveSizeKeys = <T extends MerchVariantLike>(
+  available: readonly T[],
+  variantIds: readonly string[]
+): Set<string> => {
+  const selected = new Set(variantIds),
+    active = new Set<string>();
+  for (const variant of available) {
+    if (selected.has(variant.id)) {
+      active.add(merchSizeKey(variant));
+    }
+  }
+  return active.size > 0
+    ? active
+    : new Set(available.map((variant) => merchSizeKey(variant)));
+};
+
 export const setMerchColorIncluded = <T extends MerchVariantLike>(
   available: readonly T[],
   variantIds: readonly string[],
@@ -444,9 +481,13 @@ export const setMerchColorIncluded = <T extends MerchVariantLike>(
     groupIds = new Set(group.map((variant) => variant.id));
 
   if (included) {
-    const additions = group
-      .filter((variant) => !variantIds.includes(variant.id))
-      .map((variant) => variant.id);
+    const activeSizes = merchActiveSizeKeys(available, variantIds),
+      targets = group.filter((variant) =>
+        activeSizes.has(merchSizeKey(variant))
+      ),
+      additions = targets
+        .filter((variant) => !variantIds.includes(variant.id))
+        .map((variant) => variant.id);
     if (variantIds.length + additions.length > MERCH_MAX_VARIANTS) {
       return {
         error:
@@ -457,7 +498,7 @@ export const setMerchColorIncluded = <T extends MerchVariantLike>(
     }
     return {
       error: null,
-      previewVariant: group[0]?.id ?? previewVariant,
+      previewVariant: targets[0]?.id ?? previewVariant,
       variantIds: [...variantIds, ...additions],
     };
   }
@@ -468,6 +509,114 @@ export const setMerchColorIncluded = <T extends MerchVariantLike>(
       : previewVariant;
 
   return { error: null, previewVariant: nextPreview, variantIds: remaining };
+};
+
+export const merchSizeKey = (variant: {
+  readonly size?: null | string;
+}): string => variant.size?.trim() || "One size";
+
+export interface MerchSizeGroup<T extends MerchVariantLike = MerchVariantLike> {
+  readonly selectedCount: number;
+  readonly size: string;
+  readonly state: MerchColorGroupState;
+  readonly variants: T[];
+}
+
+export const merchSizeGroups = <T extends MerchVariantLike>(
+  available: readonly T[],
+  variantIds: readonly string[]
+): MerchSizeGroup<T>[] => {
+  const selected = new Set(variantIds),
+    groups = new Map<string, T[]>();
+
+  for (const variant of available) {
+    const size = merchSizeKey(variant);
+    const existing = groups.get(size);
+    if (existing) {
+      existing.push(variant);
+      continue;
+    }
+    groups.set(size, [variant]);
+  }
+
+  return [...groups.entries()].map(([size, variants]) => {
+    const selectedCount = variants.filter((variant) =>
+        selected.has(variant.id)
+      ).length,
+      state: MerchColorGroupState =
+        selectedCount === 0
+          ? "none"
+          : selectedCount === variants.length
+            ? "all"
+            : "partial";
+
+    return { selectedCount, size, state, variants };
+  });
+};
+
+export const setMerchSizeIncluded = <T extends MerchVariantLike>(
+  available: readonly T[],
+  variantIds: readonly string[],
+  previewVariant: string,
+  size: string,
+  included: boolean
+): {
+  readonly error: null | string;
+  readonly previewVariant: string;
+  readonly variantIds: string[];
+} => {
+  const group = available.filter((variant) => merchSizeKey(variant) === size),
+    groupIds = new Set(group.map((variant) => variant.id));
+
+  if (included) {
+    const activeColors = merchActiveColorKeys(available, variantIds),
+      targets = group.filter((variant) =>
+        activeColors.has(merchColorKey(variant))
+      ),
+      additions = targets
+        .filter((variant) => !variantIds.includes(variant.id))
+        .map((variant) => variant.id);
+    if (variantIds.length + additions.length > MERCH_MAX_VARIANTS) {
+      return {
+        error:
+          "A design can include up to 250 variants. Remove some colors before adding this size.",
+        previewVariant,
+        variantIds: [...variantIds],
+      };
+    }
+    return {
+      error: null,
+      previewVariant: targets[0]?.id ?? previewVariant,
+      variantIds: [...variantIds, ...additions],
+    };
+  }
+
+  const remaining = variantIds.filter((id) => !groupIds.has(id)),
+    nextPreview = groupIds.has(previewVariant)
+      ? (available.find((variant) => remaining.includes(variant.id))?.id ?? "")
+      : previewVariant;
+
+  return { error: null, previewVariant: nextPreview, variantIds: remaining };
+};
+
+export const merchSelectionSummary = (
+  groups: readonly { readonly state: MerchColorGroupState }[],
+  singular: string,
+  plural: string
+): string => {
+  const selected = groups.filter((group) => group.state !== "none").length;
+  if (groups.length === 0) {
+    return `No ${plural} available`;
+  }
+  if (selected === 0) {
+    return `No ${plural} selected`;
+  }
+  if (selected === groups.length) {
+    return groups.length === 1
+      ? `1 ${singular}`
+      : `All ${groups.length} ${plural}`;
+  }
+  return `${selected} of ${groups.length} ${plural} selected`;
 };
 
 export const toggleMerchVariantSelection = (
