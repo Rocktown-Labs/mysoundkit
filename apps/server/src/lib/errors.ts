@@ -166,22 +166,35 @@ export const jsonError = (c: Context<AppEnv>, error: unknown) => {
   return c.json(payload, status as ContentfulStatusCode);
 };
 
+enum ErrorLogLimit {
+  CauseDepth = 3,
+  MessageLength = 500,
+}
+
+interface ErrorWithCode extends Error {
+  code?: string;
+}
+
 function serializeCauseForLog(
   error: Error,
   depth = 0
 ): Record<string, unknown> | undefined {
-  if (depth >= 3 || !("cause" in error) || error.cause === undefined) {
+  if (
+    depth >= ErrorLogLimit.CauseDepth ||
+    !("cause" in error) ||
+    error.cause === undefined
+  ) {
     return undefined;
   }
 
   const { cause } = error;
   if (cause instanceof Error) {
-    const causeWithCode = cause as Error & { code?: unknown },
+    const causeWithCode = cause as ErrorWithCode,
       code =
         typeof causeWithCode.code === "string" ? causeWithCode.code : undefined,
       message = cause.message
         .replace(/(?:\r?\n)?Detail:[\s\S]*$/iu, "")
-        .slice(0, 500),
+        .slice(0, ErrorLogLimit.MessageLength),
       nestedCause = serializeCauseForLog(cause, depth + 1);
 
     return {
@@ -192,7 +205,10 @@ function serializeCauseForLog(
     };
   }
 
-  return { message: String(cause).slice(0, 500), name: "UnknownError" };
+  return {
+    message: String(cause).slice(0, ErrorLogLimit.MessageLength),
+    name: "UnknownError",
+  };
 }
 
 export const serializeErrorForLog = (error: unknown) => {
