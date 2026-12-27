@@ -83,6 +83,9 @@ overrides:
   '@expo/dom-webview': ~57.0.1
   '@expo/metro-runtime': ~57.0.16
 
+patchedDependencies:
+  '@alchemy.run/cloudflare': a10e1b38011a37972574182783e64223a6a8f3a9582f67242799f9394c9f20fc
+
 importers:
 
   .:
@@ -996,7 +999,7 @@ importers:
     devDependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.88(@cloudflare/workers-types@4.20260630.1)(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/node@22.20.0)(@types/pg@8.20.0)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.2)(react-devtools-core@6.1.5)(vite@7.3.6(@types/node@22.20.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.2)(pg@8.22.0)(typescript@5.9.3)(vite@7.3.6(@types/node@22.20.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))
+        version: 2.0.0-beta.88(patch_hash=a10e1b38011a37972574182783e64223a6a8f3a9582f67242799f9394c9f20fc)(@cloudflare/workers-types@4.20260630.1)(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/node@22.20.0)(@types/pg@8.20.0)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.2)(react-devtools-core@6.1.5)(vite@7.3.6(@types/node@22.20.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.2)(pg@8.22.0)(typescript@5.9.3)(vite@7.3.6(@types/node@22.20.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))
       '@soundkit/config':
         specifier: workspace:*
         version: link:../config
@@ -1014,7 +1017,7 @@ importers:
     dependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.88(@cloudflare/workers-types@5.20261117.1)(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/node@26.0.1)(@types/pg@8.20.0)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.2)(react-devtools-core@6.1.5)(vite@7.3.6(@types/node@26.0.1)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.2)(pg@8.22.0)(typescript@5.9.3)(vite@7.3.6(@types/node@26.0.1)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))
+        version: 2.0.0-beta.88(patch_hash=a10e1b38011a37972574182783e64223a6a8f3a9582f67242799f9394c9f20fc)(@cloudflare/workers-types@5.20261117.1)(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/node@26.0.1)(@types/pg@8.20.0)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.2)(react-devtools-core@6.1.5)(vite@7.3.6(@types/node@26.0.1)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.2)(pg@8.22.0)(typescript@5.9.3)(vite@7.3.6(@types/node@26.0.1)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
@@ -14282,7 +14285,7 @@ snapshots:
       - proxy-agent
       - typescript
 
-  '@alchemy.run/cloudflare@2.0.0-beta.88(@cloudflare/workers-types@4.20260630.1)(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/node@22.20.0)(@types/pg@8.20.0)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.2)(react-devtools-core@6.1.5)(vite@7.3.6(@types/node@22.20.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.2)(pg@8.22.0)(typescript@5.9.3)(vite@7.3.6(@types/node@22.20.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))':
+  '@alchemy.run/cloudflare@2.0.0-beta.88(patch_hash=a10e1b38011a37972574182783e64223a6a8f3a9582f67242799f9394c9f20fc)(@cloudflare/workers-types@4.20260630.1)(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/node@22.20.0)(@types/pg@8.20.0)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.2)(react-devtools-core@6.1.5)(vite@7.3.6(@types/node@22.20.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.2)(pg@8.22.0)(typescript@5.9.3)(vite@7.3.6(@types/node@22.20.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))':
     dependencies:
       '@alchemy.run/acme': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.2)(react-devtools-core@6.1.5)(vite@7.3.6(@types/node@22.20.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.2)
       '@alchemy.run/cloudflare-runtime': 2.0.0-beta.88(@distilled.cloud/cloudflare@1.0.0-rc.24(effect@4.2.2))(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/node@22.20.0)(effect@4.2.2)(rolldown@1.2.16)(typescript@5.9.3)(vite@7.3.6(@types/node@22.20.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))
@@ -14315,7 +14318,7 @@ snapshots:
       - proxy-agent
       - typescript
 
-  '@alchemy.run/cloudflare@2.0.0-beta.88(@cloudflare/workers-types@5.20261117.1)(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/node@26.0.1)(@types/pg@8.20.0)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.2)(react-devtools-core@6.1.5)(vite@7.3.6(@types/node@26.0.1)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.2)(pg@8.22.0)(typescript@5.9.3)(vite@7.3.6(@types/node@26.0.1)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))':
+  '@alchemy.run/cloudflare@2.0.0-beta.88(patch_hash=a10e1b38011a37972574182783e64223a6a8f3a9582f67242799f9394c9f20fc)(@cloudflare/workers-types@5.20261117.1)(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/node@26.0.1)(@types/pg@8.20.0)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.2)(react-devtools-core@6.1.5)(vite@7.3.6(@types/node@26.0.1)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.2)(pg@8.22.0)(typescript@5.9.3)(vite@7.3.6(@types/node@26.0.1)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))':
     dependencies:
       '@alchemy.run/acme': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/react@19.2.17)(effect@4.2.2)(react-devtools-core@6.1.5)(vite@7.3.6(@types/node@26.0.1)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.2)
       '@alchemy.run/cloudflare-runtime': 2.0.0-beta.88(@distilled.cloud/cloudflare@1.0.0-rc.24(effect@4.2.2))(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/node@26.0.1)(effect@4.2.2)(rolldown@1.2.16)(typescript@5.9.3)(vite@7.3.6(@types/node@26.0.1)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))

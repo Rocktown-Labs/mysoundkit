@@ -10,13 +10,13 @@ const infraRequire = createRequire(
   new URL("../packages/infra/package.json", import.meta.url)
 );
 const root = await realpath(
-  new URL("../node_modules/alchemy", import.meta.url)
+  new URL("../node_modules/@alchemy.run/cloudflare", import.meta.url)
 );
 const Effect = await import(
   pathToFileURL(infraRequire.resolve("effect/Effect")).href
 );
 const { tolerateMissingConsumer } = await import(
-  pathToFileURL(path.join(root, "lib/Cloudflare/Queues/Consumer.js")).href
+  pathToFileURL(path.join(root, "lib/Queues/Consumer.js")).href
 );
 
 for (const tag of ["QueueNotFound", "ConsumerNotFound"]) {
@@ -42,7 +42,7 @@ for (const tag of [
 test("successful consumer deletion remains successful", async () => {
   await Effect.runPromise(tolerateMissingConsumer(Effect.void));
 });
-// The patch owns this explicit import seam in the pinned beta package. Verify
+// The patch owns this explicit import seam in the pinned Cloudflare package. Verify
 // both runtimes use it so a compiled/source mismatch cannot ship unnoticed.
 for (const [directory, extension] of [
   ["src", "ts"],
@@ -50,7 +50,7 @@ for (const [directory, extension] of [
 ]) {
   test(`${directory} live deletion uses the tested missing-resource handler`, async () => {
     const source = await readFile(
-      path.join(root, directory, `Cloudflare/Queues/Consumer.${extension}`),
+      path.join(root, directory, `Queues/Consumer.${extension}`),
       "utf-8"
     );
     assert.match(source, /export const tolerateMissingConsumer/u);
