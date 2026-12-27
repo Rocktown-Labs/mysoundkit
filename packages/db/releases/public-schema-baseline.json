@@ -1,8 +1,8 @@
 {
   "version": 1,
   "target": "rocktownlabs/soundkit/main",
-  "sourceCommit": "834c587770ec4620667d21f944ecbb1984452eef",
-  "evidence": "Read-only PlanetScale main inventory matched all local schema column types/nullability; fulfillment.ts TypeScript-only JSONB typing and constant extraction reviewed on 2026-11-21 (#560).",
+  "sourceCommit": "96eb9dc6f71487cdde13f4291f39851ca567ff10",
+  "evidence": "Refreshed after PR #565 merged at 96eb9dc6f71487cdde13f4291f39851ca567ff10. The production read-only preflight reported no database_column_contract_mismatch: the existing 141-table, 1544-column fingerprint matched. Source hashes now cover the merged schema; migration 0066 adds collaborator_role labels and tracks.samples_cleared.",
   "tableCount": 141,
   "columnCount": 1544,
   "columnsSha256": "7edd9cd719548f40254ec2912f89871b44d544a03aaf564bfc51eee180196e7f",
@@ -13,7 +13,7 @@
     },
     {
       "path": "packages/db/src/schema/app.ts",
-      "sha256": "01d3b3fa1ee28c68c1e641e44328b367a91ff8666345d1e77b36365a25514e56"
+      "sha256": "7a04814a357d98ee86852fb764369ed75d88a53b026dd0ef62324d5fa5c69603"
     },
     {
       "path": "packages/db/src/schema/auth.ts",
