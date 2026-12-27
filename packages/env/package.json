@@ -16,6 +16,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
     "@soundkit/config": "workspace:*",
     "@soundkit/infra": "workspace:*",
     "@types/node": "catalog:",

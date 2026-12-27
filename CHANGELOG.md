@@ -29,6 +29,8 @@
 
 ### Fixed
 
+- Align Cloudflare worker environment inference with the `@alchemy.run/cloudflare` package so server binding types stay available after the Alchemy v2 state-store upgrade (#565).
+
 - Remove the `Official Creator Store` badge from the public `/shop` page header (#562).
 
 - Refresh the reviewed public schema baseline hash for `packages/db/src/schema/fulfillment.ts` after TypeScript-only JSONB type and policy constant updates so production deployments pass the schema contract gate (#560).
