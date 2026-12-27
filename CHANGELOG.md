@@ -29,6 +29,8 @@
 
 ### Fixed
 
+- Log uncaught API exceptions with the route and request ID at the global Hono error boundary so production failures retain diagnostic details while public responses remain generic (#568).
+
 - Align Cloudflare worker environment inference with the `@alchemy.run/cloudflare` package so server binding types stay available after the Alchemy v2 state-store upgrade (#565).
 
 - Carry the analytics sink and queue deletion safeguards forward to Alchemy beta.88 and update provider tests for the split Cloudflare package.
