@@ -334,7 +334,8 @@ function FanOnboardingPage() {
         country,
         mediaLayout,
         selectedGenres,
-        selectedPlanCode,
+        selectedPlanCode:
+          selectedPlanCode === "fan_free" ? "fan_free" : "soundkit_premium",
         stateValue,
         step,
         username,

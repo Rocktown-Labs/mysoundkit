@@ -443,7 +443,8 @@ function ArtistOnboardingPage() {
         country,
         primaryGenre,
         roles,
-        selectedPlanCode,
+        selectedPlanCode:
+          selectedPlanCode === "artist_free" ? "artist_free" : "soundkit_premium",
         stateValue,
         step,
         username,
