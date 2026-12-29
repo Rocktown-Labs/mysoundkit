@@ -175,7 +175,7 @@ jobs:
           SOUNDKIT_ISOLATION_MODE: enforce
 
       - name: Apply pinned production schema migration 0067
-        run: node scripts/production-schema-migrate.mjs --migration 0067 --sha256 76d0e6e5c01c2c295c991affa4ce91237daf28e3f49ca6ac9e70f74fca7a09ef
+        run: node scripts/production-schema-migrate.mjs --migration 0067 --sha256 7eb99ea219b0094a83689a9697ce0ca1cd198fbf70e935939e1b0a2361fbf12a
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SOUNDKIT_DATABASE_TARGET: rocktownlabs/soundkit/main

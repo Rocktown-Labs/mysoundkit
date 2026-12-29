@@ -32,8 +32,8 @@ CREATE INDEX IF NOT EXISTS "premium_price_versions_plan_active_idx" ON "premium_
 DO $$ BEGIN
 	IF NOT EXISTS (
 		SELECT 1 FROM pg_constraint
-		WHERE conname = 'subscription_premium_price_version_id_premium_price_versions_id_fk'
+		WHERE conname = 'subscription_premium_price_version_id_fk'
 	) THEN
-		ALTER TABLE "subscription" ADD CONSTRAINT "subscription_premium_price_version_id_premium_price_versions_id_fk" FOREIGN KEY ("premium_price_version_id") REFERENCES "public"."premium_price_versions"("id") ON DELETE set null ON UPDATE no action;
+		ALTER TABLE "subscription" ADD CONSTRAINT "subscription_premium_price_version_id_fk" FOREIGN KEY ("premium_price_version_id") REFERENCES "public"."premium_price_versions"("id") ON DELETE set null ON UPDATE no action;
 	END IF;
 END $$;

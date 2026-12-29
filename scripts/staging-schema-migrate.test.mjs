@@ -253,7 +253,7 @@ const stagingIndexes0067 = [
 ];
 const stagingConstraints0067 = [
   "premium_price_versions_created_by_user_id_user_id_fk",
-  "subscription_premium_price_version_id_premium_price_versions_id_fk",
+  "subscription_premium_price_version_id_fk",
 ];
 
 function fake0067Client({ applied = false } = {}) {

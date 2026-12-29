@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 export const MIGRATION_SHA256 =
   "efb5258077be542c427bfffa7cacf29458a09a86e48498b483fa5b8d845694a2";
 export const MIGRATION_0067_SHA256 =
-  "76d0e6e5c01c2c295c991affa4ce91237daf28e3f49ca6ac9e70f74fca7a09ef";
+  "7eb99ea219b0094a83689a9697ce0ca1cd198fbf70e935939e1b0a2361fbf12a";
 
 const PRODUCTION_TARGET = "rocktownlabs/soundkit/main",
   MIGRATIONS = {
@@ -109,7 +109,7 @@ const EXPECTED_0067_STATEMENTS = [
   `DO $$ BEGIN IF NOT EXISTS ( SELECT 1 FROM pg_constraint WHERE conname = 'premium_price_versions_created_by_user_id_user_id_fk' ) THEN ALTER TABLE "premium_price_versions" ADD CONSTRAINT "premium_price_versions_created_by_user_id_user_id_fk" FOREIGN KEY ("created_by_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action; END IF; END $$;`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "premium_price_versions_stripe_price_idx" ON "premium_price_versions" USING btree ("stripe_price_id");`,
   `CREATE INDEX IF NOT EXISTS "premium_price_versions_plan_active_idx" ON "premium_price_versions" USING btree ("plan_code","is_active","effective_from");`,
-  `DO $$ BEGIN IF NOT EXISTS ( SELECT 1 FROM pg_constraint WHERE conname = 'subscription_premium_price_version_id_premium_price_versions_id_fk' ) THEN ALTER TABLE "subscription" ADD CONSTRAINT "subscription_premium_price_version_id_premium_price_versions_id_fk" FOREIGN KEY ("premium_price_version_id") REFERENCES "public"."premium_price_versions"("id") ON DELETE set null ON UPDATE no action; END IF; END $$;`,
+  `DO $$ BEGIN IF NOT EXISTS ( SELECT 1 FROM pg_constraint WHERE conname = 'subscription_premium_price_version_id_fk' ) THEN ALTER TABLE "subscription" ADD CONSTRAINT "subscription_premium_price_version_id_fk" FOREIGN KEY ("premium_price_version_id") REFERENCES "public"."premium_price_versions"("id") ON DELETE set null ON UPDATE no action; END IF; END $$;`,
 ].map(normalizeSql);
 
 function parseMigration0067(statements) {
@@ -211,7 +211,7 @@ const EXPECTED_0067_COLUMNS = [
   ],
   EXPECTED_0067_CONSTRAINTS = [
     "premium_price_versions_created_by_user_id_user_id_fk",
-    "subscription_premium_price_version_id_premium_price_versions_id_fk",
+    "subscription_premium_price_version_id_fk",
   ],
   EXPECTED_0067_ENUM_ORDER = [
     "open",
@@ -270,7 +270,7 @@ async function migration0067ObjectsMatch(client) {
     return false;
   }
   const constraintRows = await client.query(
-    "SELECT conname FROM pg_constraint WHERE conname IN ('premium_price_versions_created_by_user_id_user_id_fk','subscription_premium_price_version_id_premium_price_versions_id_fk')"
+    "SELECT conname FROM pg_constraint WHERE conname IN ('premium_price_versions_created_by_user_id_user_id_fk','subscription_premium_price_version_id_fk')"
   );
   const constraints = new Set(
     constraintRows.rows.map((row) => row.conname)
