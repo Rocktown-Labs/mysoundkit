@@ -118,8 +118,11 @@ describe("native live stream protocol", () => {
       )
     ).toContain("isn't configured on the server yet");
     expect(
+      resolveStreamError(new Error("A SoundKit Premium subscription is required"))
+    ).toContain("SoundKit Premium plan");
+    expect(
       resolveStreamError(new Error("A Premium Artist subscription is required"))
-    ).toContain("Premium Artist plan");
+    ).toContain("SoundKit Premium plan");
     expect(resolveStreamError(new Error("   "), "Fallback")).toBe("Fallback");
   });
 });

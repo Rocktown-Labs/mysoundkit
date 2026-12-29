@@ -1,4 +1,4 @@
-/* oxlint-disable one-var, sort-vars, node/no-mixed-requires, node/no-top-level-await -- One reviewed migration runs after staging identity verification. */
+/* oxlint-disable one-var, sort-vars, node/no-mixed-requires, no-await-in-loop, node/no-top-level-await -- Reviewed migrations run after staging identity verification. */
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
@@ -8,7 +8,7 @@ import { deploymentPreflight } from "./deployment-preflight.mjs";
 
 const STAGING_TARGET = "rocktownlabs/soundkit/staging",
   MIGRATION_URL = new URL(
-    "../packages/db/src/migrations/0066_lonely_king_bedlam.sql",
+    "../packages/db/src/migrations/0067_soundkit_premium_pool.sql",
     import.meta.url
   ),
   PREVIEW_STAGE = /^pr-[1-9]\d*$/u,
@@ -25,11 +25,13 @@ function createPgClient(connectionString) {
   });
 }
 
-export function migrationStatements(source) {
-  const statements = source
+const splitStatements = (source) =>
+  source
     .split("--> statement-breakpoint")
     .map((statement) => statement.trim())
     .filter(Boolean);
+
+function parseMigration0066(statements) {
   if (statements.length !== 4) {
     throw new Error(
       "Migration 0066 does not have the reviewed four-step shape."
@@ -73,7 +75,190 @@ export function migrationStatements(source) {
     addColumn: statements[2],
     backfill: statements[3],
     enumChanges,
+    kind: "0066",
   };
+}
+
+const normalizeSql = (statement) => statement.replace(/\s+/gu, " ").trim();
+
+const EXPECTED_0067_STATEMENTS = [
+  `ALTER TYPE "public"."accounting_period_status" ADD VALUE IF NOT EXISTS 'closed' BEFORE 'voided';`,
+  `ALTER TABLE "reward_configuration_versions" ADD COLUMN IF NOT EXISTS "creator_allocation_cap_cents" integer DEFAULT 500 NOT NULL;`,
+  `ALTER TABLE "reward_configuration_versions" ADD COLUMN IF NOT EXISTS "creator_allocation_floor_cents" integer DEFAULT 250 NOT NULL;`,
+  `ALTER TABLE "reward_configuration_versions" ADD COLUMN IF NOT EXISTS "creator_share_basis_points" integer DEFAULT 2000 NOT NULL;`,
+  `ALTER TABLE "subscription" ADD COLUMN IF NOT EXISTS "billed_amount_cents" integer;`,
+  `ALTER TABLE "subscription" ADD COLUMN IF NOT EXISTS "premium_price_version_id" text;`,
+  `CREATE TABLE IF NOT EXISTS "premium_price_versions" ( "billing_interval" text DEFAULT 'month' NOT NULL, "created_at" timestamp DEFAULT now() NOT NULL, "created_by_user_id" text, "currency" text DEFAULT 'USD' NOT NULL, "effective_from" timestamp NOT NULL, "effective_to" timestamp, "id" text PRIMARY KEY NOT NULL, "is_active" boolean DEFAULT true NOT NULL, "metadata" jsonb, "plan_code" text DEFAULT 'soundkit_premium' NOT NULL, "stripe_price_id" text NOT NULL, "unit_amount_cents" integer NOT NULL, "updated_at" timestamp DEFAULT now() NOT NULL );`,
+  `DO $$ BEGIN IF NOT EXISTS ( SELECT 1 FROM pg_constraint WHERE conname = 'premium_price_versions_created_by_user_id_user_id_fk' ) THEN ALTER TABLE "premium_price_versions" ADD CONSTRAINT "premium_price_versions_created_by_user_id_user_id_fk" FOREIGN KEY ("created_by_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action; END IF; END $$;`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "premium_price_versions_stripe_price_idx" ON "premium_price_versions" USING btree ("stripe_price_id");`,
+  `CREATE INDEX IF NOT EXISTS "premium_price_versions_plan_active_idx" ON "premium_price_versions" USING btree ("plan_code","is_active","effective_from");`,
+  `DO $$ BEGIN IF NOT EXISTS ( SELECT 1 FROM pg_constraint WHERE conname = 'subscription_premium_price_version_id_premium_price_versions_id_fk' ) THEN ALTER TABLE "subscription" ADD CONSTRAINT "subscription_premium_price_version_id_premium_price_versions_id_fk" FOREIGN KEY ("premium_price_version_id") REFERENCES "public"."premium_price_versions"("id") ON DELETE set null ON UPDATE no action; END IF; END $$;`,
+].map(normalizeSql);
+
+function parseMigration0067(statements) {
+  if (statements.length !== EXPECTED_0067_STATEMENTS.length) {
+    throw new Error(
+      "Migration 0067 does not have the reviewed eleven-step shape."
+    );
+  }
+  for (const [index, expected] of EXPECTED_0067_STATEMENTS.entries()) {
+    if (normalizeSql(statements[index] ?? "") !== expected) {
+      throw new Error("Migration 0067 has an unexpected statement.");
+    }
+  }
+  return { kind: "0067", statements };
+}
+
+export function migrationStatements(source) {
+  const statements = splitStatements(source);
+  if (
+    statements.length === 4 ||
+    (statements[0] ?? "").includes('"collaborator_role"')
+  ) {
+    return parseMigration0066(statements);
+  }
+  return parseMigration0067(statements);
+}
+
+const EXPECTED_0067_COLUMNS = [
+  [
+    "reward_configuration_versions",
+    "creator_allocation_cap_cents",
+    "integer",
+    "NO",
+    "500",
+  ],
+  [
+    "reward_configuration_versions",
+    "creator_allocation_floor_cents",
+    "integer",
+    "NO",
+    "250",
+  ],
+  [
+    "reward_configuration_versions",
+    "creator_share_basis_points",
+    "integer",
+    "NO",
+    "2000",
+  ],
+  ["subscription", "billed_amount_cents", "integer", "YES", null],
+  ["subscription", "premium_price_version_id", "text", "YES", null],
+  [
+    "premium_price_versions",
+    "billing_interval",
+    "text",
+    "NO",
+    "'month'::text",
+  ],
+  [
+    "premium_price_versions",
+    "created_at",
+    "timestamp without time zone",
+    "NO",
+    "now()",
+  ],
+  ["premium_price_versions", "created_by_user_id", "text", "YES", null],
+  ["premium_price_versions", "currency", "text", "NO", "'USD'::text"],
+  [
+    "premium_price_versions",
+    "effective_from",
+    "timestamp without time zone",
+    "NO",
+    null,
+  ],
+  [
+    "premium_price_versions",
+    "effective_to",
+    "timestamp without time zone",
+    "YES",
+    null,
+  ],
+  ["premium_price_versions", "id", "text", "NO", null],
+  ["premium_price_versions", "is_active", "boolean", "NO", "true"],
+  ["premium_price_versions", "metadata", "jsonb", "YES", null],
+  [
+    "premium_price_versions",
+    "plan_code",
+    "text",
+    "NO",
+    "'soundkit_premium'::text",
+  ],
+  ["premium_price_versions", "stripe_price_id", "text", "NO", null],
+  ["premium_price_versions", "unit_amount_cents", "integer", "NO", null],
+  [
+    "premium_price_versions",
+    "updated_at",
+    "timestamp without time zone",
+    "NO",
+    "now()",
+  ],
+],
+  EXPECTED_0067_INDEXES = [
+    "premium_price_versions_stripe_price_idx",
+    "premium_price_versions_plan_active_idx",
+  ],
+  EXPECTED_0067_CONSTRAINTS = [
+    "premium_price_versions_created_by_user_id_user_id_fk",
+    "subscription_premium_price_version_id_premium_price_versions_id_fk",
+  ],
+  EXPECTED_0067_ENUM_ORDER = [
+    "open",
+    "calculating",
+    "review",
+    "finalized",
+    "payable",
+    "paid",
+    "reopened",
+    "closed",
+    "voided",
+  ];
+
+async function migration0067ObjectsMatch(client) {
+  const enumRows = await client.query(
+    "SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'public' AND t.typname = 'accounting_period_status' ORDER BY e.enumsortorder"
+  );
+  const enumLabels = enumRows.rows.map((row) => row.enumlabel);
+  if (
+    enumLabels.length !== EXPECTED_0067_ENUM_ORDER.length ||
+    enumLabels.some((label, index) => label !== EXPECTED_0067_ENUM_ORDER[index])
+  ) {
+    return false;
+  }
+  const columnRows = await client.query(
+    "SELECT table_name, column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN ('reward_configuration_versions','subscription','premium_price_versions')"
+  );
+  const columnMap = new Map(
+    columnRows.rows.map((row) => [
+      `${row.table_name}.${row.column_name}`,
+      row,
+    ])
+  );
+  for (const [table, column, dataType, nullable, defaultValue] of EXPECTED_0067_COLUMNS) {
+    const row = columnMap.get(`${table}.${column}`);
+    if (
+      !row ||
+      row.data_type !== dataType ||
+      row.is_nullable !== nullable ||
+      (row.column_default ?? null) !== defaultValue
+    ) {
+      return false;
+    }
+  }
+  const indexRows = await client.query(
+    "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'premium_price_versions' AND indexname IN ('premium_price_versions_stripe_price_idx','premium_price_versions_plan_active_idx')"
+  );
+  const indexes = new Set(indexRows.rows.map((row) => row.indexname));
+  if (!EXPECTED_0067_INDEXES.every((name) => indexes.has(name))) {
+    return false;
+  }
+  const constraintRows = await client.query(
+    "SELECT conname FROM pg_constraint WHERE conname IN ('premium_price_versions_created_by_user_id_user_id_fk','subscription_premium_price_version_id_premium_price_versions_id_fk')"
+  );
+  const constraints = new Set(
+    constraintRows.rows.map((row) => row.conname)
+  );
+  return EXPECTED_0067_CONSTRAINTS.every((name) => constraints.has(name));
 }
 
 async function verifyPreviewEnvironment({ stage, env, readIdentity }) {
@@ -187,7 +372,7 @@ async function rollbackQuietly(client) {
   }
 }
 
-async function applyMigration(client, plan) {
+async function applyMigration0066(client, plan) {
   await client.query("BEGIN");
   try {
     await client.query("SET LOCAL lock_timeout='3s'");
@@ -209,6 +394,33 @@ async function applyMigration(client, plan) {
   }
 }
 
+async function applyMigration0067(client, plan) {
+  await client.query("BEGIN");
+  try {
+    await client.query("SET LOCAL lock_timeout='3s'");
+    await client.query("SET LOCAL statement_timeout='10s'");
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+      ["soundkit-preview-schema-0067"]
+    );
+    if (await migration0067ObjectsMatch(client)) {
+      await client.query("COMMIT");
+      return { alreadyApplied: true, statementCount: 0 };
+    }
+    for (const statement of plan.statements) {
+      await client.query(statement);
+    }
+    if (!(await migration0067ObjectsMatch(client))) {
+      throw new Error("Migration 0067 database shape verification failed.");
+    }
+    await client.query("COMMIT");
+    return { alreadyApplied: false, statementCount: plan.statements.length };
+  } catch (error) {
+    await rollbackQuietly(client);
+    throw error;
+  }
+}
+
 export async function migratePreviewSchema({
   stage,
   env = process.env,
@@ -222,7 +434,10 @@ export async function migratePreviewSchema({
   try {
     await client.connect();
     await verifyClientTarget(client);
-    const result = await applyMigration(client, plan);
+    const result =
+      plan.kind === "0067"
+        ? await applyMigration0067(client, plan)
+        : await applyMigration0066(client, plan);
     return { ...result, stage };
   } finally {
     await client.end();
@@ -249,9 +464,12 @@ if (
       "Preview isolation settings are invalid.",
       "Staging database identity verification failed.",
       "Migration 0066 does not have the reviewed four-step shape.",
+      "Migration 0067 does not have the reviewed eleven-step shape.",
       "Migration 0066 has an unexpected enum change.",
       "Migration 0066 enum changes differ from the reviewed change.",
       "Migration 0066 has an unexpected track-column change.",
+      "Migration 0067 has an unexpected statement.",
+      "Migration 0067 database shape verification failed.",
       "Staging database identity changed before migration.",
       "Expected collaborator role anchor is missing.",
       "Existing collaborator enum order is incompatible.",

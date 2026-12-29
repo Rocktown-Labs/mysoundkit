@@ -1786,7 +1786,7 @@ app.openapi(
     });
     if (!opponentEntitlements.canCreateLiveBattles) {
       return c.json(
-        { message: "The selected artist needs Artist Premium to battle." },
+        { message: "The selected artist needs SoundKit Premium to battle." },
         HttpStatusCodes.FORBIDDEN
       );
     }
@@ -2128,7 +2128,7 @@ app.openapi(
     });
     if (!entitlements.canCreateLiveBattles) {
       return c.json(
-        { message: "Artist Premium is required to create Battle Kits." },
+        { message: "SoundKit Premium is required to create Battle Kits." },
         HttpStatusCodes.FORBIDDEN
       );
     }
@@ -2280,7 +2280,7 @@ app.openapi(
     });
     if (!entitlements.canCreateLiveBattles) {
       return c.json(
-        { message: "Artist Premium is required to update Battle Kits." },
+        { message: "SoundKit Premium is required to update Battle Kits." },
         HttpStatusCodes.FORBIDDEN
       );
     }

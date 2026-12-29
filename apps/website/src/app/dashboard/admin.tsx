@@ -114,7 +114,7 @@ interface StripeWebhookSetupResult {
 
 interface AdminPaymentPlan {
   annualPriceCents: number | null;
-  audience: "artist" | "fan";
+  audience: "all" | "artist" | "fan";
   code: string;
   envAnnualKey: string | null;
   envAnnualPriceId: string | null;
@@ -1890,11 +1890,7 @@ function UsersPanel({ currentUserId }: Readonly<{ currentUserId: string }>) {
                   </TableCell>
                   <TableCell>
                     <Badge variant={user.premiumPlan ? "secondary" : "outline"}>
-                      {user.premiumPlan
-                        ? user.premiumPlan === "soundkit_premium_artist"
-                          ? "Artist Premium"
-                          : "Fan Premium"
-                        : "Free"}
+                      {user.premiumPlan ? "SoundKit Premium" : "Free"}
                     </Badge>
                   </TableCell>
                   <TableCell>
@@ -2826,7 +2822,7 @@ function CouponsManagerCard() {
 
 function PremiumGrantCard() {
   const queryClient = useQueryClient(),
-    [planCode, setPlanCode] = useState("soundkit_premium_artist"),
+    [planCode, setPlanCode] = useState("soundkit_premium"),
     [search, setSearch] = useState(""),
     [selectedUserIds, setSelectedUserIds] = useState<string[]>([]),
     usersQuery = useQuery({
@@ -2905,8 +2901,7 @@ function PremiumGrantCard() {
               onChange={(event) => setPlanCode(event.target.value)}
               value={planCode}
             >
-              <option value="soundkit_premium_artist">Artist Premium</option>
-              <option value="soundkit_premium_fan">Fan Premium</option>
+              <option value="soundkit_premium">SoundKit Premium</option>
             </select>
           </div>
           <div className="grid gap-2">

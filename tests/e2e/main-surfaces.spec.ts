@@ -1791,7 +1791,7 @@ test.describe("signup onboarding guards", () => {
           locationQuery: "",
           primaryGenre: "",
           roles: ["musician"],
-          selectedPlanCode: "soundkit_premium_artist",
+          selectedPlanCode: "soundkit_premium",
           stateValue: "",
           step: 2,
           username: "",
@@ -1838,7 +1838,7 @@ test.describe("signup onboarding guards", () => {
           locationQuery: "Little Rock, AR, United States",
           primaryGenre: "hip-hop",
           roles: ["musician"],
-          selectedPlanCode: "soundkit_premium_artist",
+          selectedPlanCode: "soundkit_premium",
           stateValue: "AR",
           step: 8,
           username: "artist_test",
@@ -1860,7 +1860,7 @@ test.describe("signup onboarding guards", () => {
       page.getByText("Everything in Free", { exact: true })
     ).toBeVisible();
     await expect(page.getByText("Creator Rewards eligibility")).toBeVisible();
-    await expect(page.getByText("$22.99")).toBeVisible();
+    await expect(page.getByText("$14.99")).toBeVisible();
     await expect(page.getByText("Recommended", { exact: true })).toHaveCount(0);
     await expect(page.getByText(/Rights confirmation/u)).toBeVisible();
 
@@ -1932,7 +1932,7 @@ test.describe("signup onboarding guards", () => {
           locationQuery: "",
           primaryGenre: "",
           roles: ["musician"],
-          selectedPlanCode: "soundkit_premium_artist",
+          selectedPlanCode: "soundkit_premium",
           stateValue: "",
           step: 2,
           username: "",
@@ -1971,7 +1971,7 @@ test.describe("signup onboarding guards", () => {
           locationQuery: "",
           primaryGenre: "",
           roles: ["musician"],
-          selectedPlanCode: "soundkit_premium_artist",
+          selectedPlanCode: "soundkit_premium",
           stateValue: "",
           step: 3,
           username: "codex_resume",
@@ -2006,7 +2006,7 @@ test.describe("signup onboarding guards", () => {
           locationQuery: "",
           primaryGenre: "",
           roles: ["musician"],
-          selectedPlanCode: "soundkit_premium_artist",
+          selectedPlanCode: "soundkit_premium",
           stateValue: "",
           step: 5,
           username: "codex_location",

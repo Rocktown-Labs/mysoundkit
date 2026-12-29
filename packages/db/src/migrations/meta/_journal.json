@@ -470,6 +470,13 @@
       "when": 1798313031908,
       "tag": "0066_lonely_king_bedlam",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798500000000,
+      "tag": "0067_soundkit_premium_pool",
+      "breakpoints": true
     }
   ]
 }

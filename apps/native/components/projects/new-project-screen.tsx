@@ -2027,7 +2027,7 @@ export function NewProjectScreen() {
               </View>
             ) : (
               <Text style={[styles.helperText, { color: theme.mutedText }]}>
-                CD and vinyl pressing are available on Premium Artist.
+                CD and vinyl pressing are available on SoundKit Premium.
               </Text>
             )}
           </View>

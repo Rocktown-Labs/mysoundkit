@@ -84,7 +84,7 @@ function FanSignupPage() {
 
   // Step 4: Plan Selection
   const [selectedPlanCode, setSelectedPlanCode] = useState<
-    "fan_free" | "soundkit_premium_fan"
+    "fan_free" | "soundkit_premium"
   >("fan_free");
 
   // Submission state
@@ -604,11 +604,11 @@ function FanSignupPage() {
             <div className="space-y-5">
               <div className="space-y-1.5">
                 <h2 className="font-playfair text-2xl sm:text-3xl font-bold text-foreground">
-                  Choose your fan plan
+                  Choose your plan
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  Free forever, or upgrade to SoundKit Premium Fan for lossless
-                  audio and supporter badges.
+                  Free forever, or upgrade to SoundKit Premium for premium
+                  listening, live battles, and supporter badges.
                 </p>
               </div>
 
@@ -653,26 +653,26 @@ function FanSignupPage() {
                   </ul>
                 </button>
 
-                {/* Premium Fan Plan */}
+                {/* SoundKit Premium Plan */}
                 <button
                   className={`flex flex-col text-left rounded-3xl border p-5 transition-all ${
-                    selectedPlanCode === "soundkit_premium_fan"
+                    selectedPlanCode === "soundkit_premium"
                       ? "border-primary bg-primary/10 shadow-lg"
                       : "border-border/60 bg-background/60 hover:border-border"
                   }`}
-                  onClick={() => setSelectedPlanCode("soundkit_premium_fan")}
+                  onClick={() => setSelectedPlanCode("soundkit_premium")}
                   type="button"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-primary">
-                      Premium Fan
+                      SoundKit Premium
                     </span>
-                    {selectedPlanCode === "soundkit_premium_fan" ? (
+                    {selectedPlanCode === "soundkit_premium" ? (
                       <CheckCircle2 className="size-4 text-primary" />
                     ) : null}
                   </div>
                   <div className="mt-2 text-2xl font-black text-foreground">
-                    $5{" "}
+                    $14.99{" "}
                     <span className="text-xs font-normal text-muted-foreground">
                       /month
                     </span>

@@ -1,4 +1,7 @@
-/* eslint-disable one-var */
+/* eslint-disable one-var, sort-vars */
+/* oxlint-disable complexity, sort-keys, unicorn/max-nested-calls, unicorn/no-await-expression-member */
+import { FUNDED_PREMIUM_PLAN_CODES } from "@soundkit/auth/plan-limits";
+import { getActivePremiumPriceVersion } from "@soundkit/auth/premium-pricing";
 import { createDb, isDatabaseConfigured } from "@soundkit/db";
 import {
   accountingPeriods,
@@ -12,27 +15,72 @@ import {
   subscription,
   user as authUser,
 } from "@soundkit/db/schema/auth";
-import { and, eq, gt, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { planCatalog, premiumPriceVersions } from "@soundkit/db/schema/plans";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import type { EmailDeliveryQueueMessage } from "@/lib/email-delivery";
 import { enqueueForRecipient, getUserRecipient } from "@/lib/email-events";
+import {
+  calculateCreatorAllocationCents,
+  CREATOR_ALLOCATION_CAP_CENTS,
+  CREATOR_ALLOCATION_FLOOR_CENTS,
+  CREATOR_SHARE_BASIS_POINTS,
+  resolveSubscriptionBilledAmountCents,
+} from "@/lib/premium-pricing";
 import { isSellerEnabled } from "@/lib/seller";
+import { scheduleDuePayoutRuns } from "@/workflows/payout-run";
 import { logInfo, logWarn } from "@/middleware/structured-logging";
 
 type SoundKitDb = ReturnType<typeof createDb>;
 
-// $5.00 of each premium subscription flows into the creator pool monthly
-// (mirrors reward_configuration_versions.creatorAllocationCents default).
-const DEFAULT_CREATOR_ALLOCATION_CENTS = 500,
-  PAYOUT_MINIMUM_CENTS = 2500,
+const PAYOUT_MINIMUM_CENTS = 2500,
   HALFWAY_THRESHOLD_CENTS = Math.floor(PAYOUT_MINIMUM_CENTS / 2),
   SETTLEMENT_BATCH_LIMIT = 200;
 
-interface SettlementResult {
+export interface SettlementResult {
   allocationsCreated: number;
-  emailsSent: number;
+  allocationsUpdated: number;
+  closedPeriods: number;
   earningsRows: number;
+  emailsSent: number;
+  payoutRunsScheduled: number;
+  periodId: string | null;
+  poolCents: number;
   skipped: boolean;
+}
+
+interface MonthlyPeriodRow {
+  endsAt: Date;
+  id: string;
+  startsAt: Date;
+  status: typeof accountingPeriods.$inferSelect.status;
+}
+
+interface RewardConfig {
+  creatorAllocationCapCents: number;
+  creatorAllocationFloorCents: number;
+  creatorShareBasisPoints: number;
+  id: string;
+}
+
+interface PeriodSettlement {
+  allocationsCreated: number;
+  allocationsUpdated: number;
+  earningsRows: number;
+  emailsSent: number;
+  poolCents: number;
 }
 
 const monthWindow = (now: Date) => ({
@@ -40,45 +88,37 @@ const monthWindow = (now: Date) => ({
   startsAt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
 });
 
-const getActiveRewardConfig = async (db: SoundKitDb, now: Date) => {
-  const [config] = await db
+const selectMonthlyPeriod = async (
+  db: SoundKitDb,
+  startsAt: Date,
+  endsAt: Date
+) => {
+  const [row] = await db
     .select({
-      creatorAllocationCents:
-        rewardConfigurationVersions.creatorAllocationCents,
-      id: rewardConfigurationVersions.id,
+      endsAt: accountingPeriods.endsAt,
+      id: accountingPeriods.id,
+      startsAt: accountingPeriods.startsAt,
+      status: accountingPeriods.status,
     })
-    .from(rewardConfigurationVersions)
+    .from(accountingPeriods)
     .where(
       and(
-        lte(rewardConfigurationVersions.effectiveFrom, now),
-        or(
-          isNull(rewardConfigurationVersions.effectiveTo),
-          gt(rewardConfigurationVersions.effectiveTo, now)
-        )
+        eq(accountingPeriods.periodType, "monthly"),
+        eq(accountingPeriods.startsAt, startsAt),
+        eq(accountingPeriods.endsAt, endsAt)
       )
     )
-    .orderBy(sql`${rewardConfigurationVersions.effectiveFrom} desc`)
     .limit(1);
 
-  return config ?? null;
+  return row ?? null;
 };
 
-const getOrCreateMonthlyPeriod = async (
+export const getOrCreateMonthlyPeriod = async (
   db: SoundKitDb,
   now: Date
 ): Promise<null | string> => {
   const { endsAt, startsAt } = monthWindow(now),
-    [existing] = await db
-      .select({ id: accountingPeriods.id })
-      .from(accountingPeriods)
-      .where(
-        and(
-          eq(accountingPeriods.periodType, "monthly"),
-          eq(accountingPeriods.startsAt, startsAt),
-          eq(accountingPeriods.endsAt, endsAt)
-        )
-      )
-      .limit(1);
+    existing = await selectMonthlyPeriod(db, startsAt, endsAt);
 
   if (existing) {
     return existing.id;
@@ -98,44 +138,88 @@ const getOrCreateMonthlyPeriod = async (
     })
     .onConflictDoNothing();
 
-  return id;
+  // onConflictDoNothing leaves the generated id unused when another worker or
+  // an earlier run already created this month's period. Always re-select the
+  // persisted row so allocations land on the real period.
+  const persisted = await selectMonthlyPeriod(db, startsAt, endsAt);
+  return persisted?.id ?? null;
 };
 
-export const runCreatorRewardsSettlement = async ({
-  emailQueue,
-  now = new Date(),
+const getActiveRewardConfig = async (
+  db: SoundKitDb,
+  at: Date
+): Promise<null | RewardConfig> => {
+  const [config] = await db
+    .select({
+      creatorAllocationCapCents:
+        rewardConfigurationVersions.creatorAllocationCapCents,
+      creatorAllocationFloorCents:
+        rewardConfigurationVersions.creatorAllocationFloorCents,
+      creatorShareBasisPoints:
+        rewardConfigurationVersions.creatorShareBasisPoints,
+      id: rewardConfigurationVersions.id,
+    })
+    .from(rewardConfigurationVersions)
+    .where(
+      and(
+        lte(rewardConfigurationVersions.effectiveFrom, at),
+        or(
+          isNull(rewardConfigurationVersions.effectiveTo),
+          gt(rewardConfigurationVersions.effectiveTo, at)
+        )
+      )
+    )
+    .orderBy(sql`${rewardConfigurationVersions.effectiveFrom} desc`)
+    .limit(1);
+
+  return config
+    ? {
+        creatorAllocationCapCents:
+          config.creatorAllocationCapCents ?? CREATOR_ALLOCATION_CAP_CENTS,
+        creatorAllocationFloorCents:
+          config.creatorAllocationFloorCents ??
+          CREATOR_ALLOCATION_FLOOR_CENTS,
+        creatorShareBasisPoints:
+          config.creatorShareBasisPoints ?? CREATOR_SHARE_BASIS_POINTS,
+        id: config.id,
+      }
+    : null;
+};
+
+/**
+ * Funds every active Premium subscription for the period using keyset
+ * pagination (ordered by subscription.id) so the pool never stops at 200
+ * subscribers. While the period is open, funded allocations are refreshed if
+ * a subscription's billed price changes; non-funded/refunded rows are left
+ * untouched.
+ */
+const settleAllocations = async ({
+  config,
+  db,
+  now,
+  period,
 }: {
-  emailQueue?: Queue<EmailDeliveryQueueMessage> | null;
-  now?: Date;
-}): Promise<SettlementResult> => {
-  if (!isDatabaseConfigured()) {
-    return {
-      allocationsCreated: 0,
-      earningsRows: 0,
-      emailsSent: 0,
-      skipped: true,
-    };
-  }
+  config: RewardConfig;
+  db: SoundKitDb;
+  now: Date;
+  period: MonthlyPeriodRow;
+}) => {
+  const activePriceVersion = await getActivePremiumPriceVersion(
+      period.endsAt < now ? period.endsAt : now
+    ),
+    activePremiumPriceVersionCents = activePriceVersion?.unitAmountCents ?? null;
+  let allocationsCreated = 0,
+    allocationsUpdated = 0,
+    cursor: null | string = null;
 
-  const db = createDb(),
-    config = await getActiveRewardConfig(db, now),
-    periodId = await getOrCreateMonthlyPeriod(db, now);
-
-  if (!(config && periodId)) {
-    return {
-      allocationsCreated: 0,
-      earningsRows: 0,
-      emailsSent: 0,
-      skipped: true,
-    };
-  }
-
-  // --- Step 1: allocate each active premium subscription's creator share ---
-  const activeSubscriptions = await db
+  for (;;) {
+    const batch = await db
       .select({
-        periodStart: subscription.periodStart,
+        billedAmountCents: subscription.billedAmountCents,
         plan: subscription.plan,
-        referenceId: subscription.referenceId,
+        planCatalogMonthlyPriceCents: planCatalog.monthlyPriceCents,
+        priceVersionUnitAmountCents: premiumPriceVersions.unitAmountCents,
+        periodStart: subscription.periodStart,
         subId: subscription.id,
         userId: sql<string | null>`coalesce(${authUser.id}, ${member.userId})`,
       })
@@ -148,65 +232,156 @@ export const runCreatorRewardsSettlement = async ({
           eq(member.role, "owner")
         )
       )
+      .leftJoin(
+        premiumPriceVersions,
+        eq(premiumPriceVersions.id, subscription.premiumPriceVersionId)
+      )
+      .leftJoin(planCatalog, eq(planCatalog.code, subscription.plan))
       .where(
         and(
           eq(subscription.status, "active"),
-          sql`${subscription.plan} like '%premium%'`,
-          sql`coalesce(${authUser.id}, ${member.userId}) is not null`
+          inArray(subscription.plan, [...FUNDED_PREMIUM_PLAN_CODES]),
+          sql`coalesce(${authUser.id}, ${member.userId}) is not null`,
+          cursor ? gt(subscription.id, cursor) : undefined
         )
       )
-      .limit(SETTLEMENT_BATCH_LIMIT)
-      .then((rows) =>
-        rows.filter(
-          (row): row is typeof row & { userId: string } => row.userId !== null
-        )
+      .orderBy(asc(subscription.id))
+      .limit(SETTLEMENT_BATCH_LIMIT);
+
+    if (batch.length === 0) {
+      break;
+    }
+
+    const batchSubscriptionIds = batch.map((row) => row.subId),
+      existingRows = await db
+        .select({
+          allocationStatus: subscriptionRewardAllocations.allocationStatus,
+          id: subscriptionRewardAllocations.id,
+          subscriptionId: subscriptionRewardAllocations.subscriptionId,
+        })
+        .from(subscriptionRewardAllocations)
+        .where(
+          and(
+            eq(subscriptionRewardAllocations.accountingPeriodId, period.id),
+            inArray(
+              subscriptionRewardAllocations.subscriptionId,
+              batchSubscriptionIds
+            )
+          )
+        ),
+      existingBySubscriptionId = new Map(
+        existingRows
+          .filter((row) => row.subscriptionId !== null)
+          .map((row) => [row.subscriptionId as string, row])
       ),
-    existingAllocations = await db
-      .select({ subscriptionId: subscriptionRewardAllocations.subscriptionId })
-      .from(subscriptionRewardAllocations)
-      .where(eq(subscriptionRewardAllocations.accountingPeriodId, periodId)),
-    allocatedSubscriptionIds = new Set(
-      existingAllocations.map((row) => row.subscriptionId)
-    ),
-    freshSubscriptionRows = activeSubscriptions.filter(
-      (sub) => !allocatedSubscriptionIds.has(sub.subId)
-    );
+      freshRows: (typeof subscriptionRewardAllocations.$inferInsert)[] = [];
 
-  let allocationsCreated = 0;
+    for (const row of batch) {
+      if (!row.userId) {
+        continue;
+      }
 
-  if (freshSubscriptionRows.length > 0) {
-    await db
-      .insert(subscriptionRewardAllocations)
-      .values(
-        freshSubscriptionRows.map((sub) => ({
-          accountingPeriodId: periodId,
-          allocationStatus: "funded" as const,
-          configurationVersionId: config.id,
-          createdAt: now,
-          creatorAllocationCents:
-            config.creatorAllocationCents ?? DEFAULT_CREATOR_ALLOCATION_CENTS,
-          currency: "USD",
-          fundedAt: now,
-          grossSubscriptionAmountCents:
-            config.creatorAllocationCents ?? DEFAULT_CREATOR_ALLOCATION_CENTS,
-          id: crypto.randomUUID(),
-          subscriptionId: sub.subId,
-          subscriptionPeriodEnd: null,
-          subscriptionPeriodStart: sub.periodStart ?? now,
-          userId: sub.userId,
-        }))
-      )
-      .onConflictDoNothing();
-    allocationsCreated = freshSubscriptionRows.length;
+      const grossSubscriptionAmountCents =
+          resolveSubscriptionBilledAmountCents({
+            activePremiumPriceVersionCents,
+            billedAmountCents: row.billedAmountCents,
+            planCatalogMonthlyPriceCents: row.planCatalogMonthlyPriceCents,
+            planCode: row.plan,
+            priceVersionUnitAmountCents: row.priceVersionUnitAmountCents,
+          }),
+        creatorAllocationCents = calculateCreatorAllocationCents({
+          billedAmountCents: grossSubscriptionAmountCents,
+          creatorAllocationCapCents: config.creatorAllocationCapCents,
+          creatorAllocationFloorCents: config.creatorAllocationFloorCents,
+          creatorShareBasisPoints: config.creatorShareBasisPoints,
+        }),
+        existing = existingBySubscriptionId.get(row.subId);
+
+      if (existing) {
+        if (existing.allocationStatus !== "funded") {
+          continue;
+        }
+        const updated = await db
+          .update(subscriptionRewardAllocations)
+          .set({
+            configurationVersionId: config.id,
+            creatorAllocationCents,
+            grossSubscriptionAmountCents,
+          })
+          .where(
+            and(
+              eq(subscriptionRewardAllocations.id, existing.id),
+              eq(subscriptionRewardAllocations.allocationStatus, "funded")
+            )
+          )
+          .returning({ id: subscriptionRewardAllocations.id });
+        allocationsUpdated += updated.length;
+        continue;
+      }
+
+      freshRows.push({
+        accountingPeriodId: period.id,
+        allocationStatus: "funded" as const,
+        configurationVersionId: config.id,
+        createdAt: now,
+        creatorAllocationCents,
+        currency: "USD",
+        fundedAt: now,
+        grossSubscriptionAmountCents,
+        id: crypto.randomUUID(),
+        subscriptionId: row.subId,
+        subscriptionPeriodEnd: null,
+        subscriptionPeriodStart: row.periodStart ?? now,
+        userId: row.userId,
+      });
+    }
+
+    if (freshRows.length > 0) {
+      const inserted = await db
+        .insert(subscriptionRewardAllocations)
+        .values(freshRows)
+        .onConflictDoNothing()
+        .returning({ id: subscriptionRewardAllocations.id });
+      allocationsCreated += inserted.length;
+    }
+
+    cursor = batch.at(-1)?.subId ?? null;
+    if (batch.length < SETTLEMENT_BATCH_LIMIT || !cursor) {
+      break;
+    }
   }
 
-  // --- Step 2: distribute the pool across artists by qualified reward units ---
+  return { allocationsCreated, allocationsUpdated };
+};
+
+/**
+ * Recomputes artist shares from the full pool and qualified units. While a
+ * period is open, "held" earnings are upserted so later runs reflect growing
+ * subscriptions/plays. Payable, paid, finalized, and reversed rows are never
+ * modified. Milestone email keys remain idempotent across reruns.
+ */
+const settleEarnings = async ({
+  config,
+  db,
+  emailQueue,
+  period,
+}: {
+  config: RewardConfig;
+  db: SoundKitDb;
+  emailQueue?: Queue<EmailDeliveryQueueMessage> | null;
+  period: MonthlyPeriodRow;
+}) => {
   const [poolRow] = await db
       .select({
         totalCents: sql<number>`coalesce(sum(${subscriptionRewardAllocations.creatorAllocationCents}), 0)::int`,
       })
       .from(subscriptionRewardAllocations)
-      .where(eq(subscriptionRewardAllocations.accountingPeriodId, periodId)),
+      .where(
+        and(
+          eq(subscriptionRewardAllocations.accountingPeriodId, period.id),
+          eq(subscriptionRewardAllocations.allocationStatus, "funded")
+        )
+      ),
     poolCents = Number(poolRow?.totalCents ?? 0),
     unitRows = (
       await db
@@ -217,12 +392,13 @@ export const runCreatorRewardsSettlement = async ({
         .from(rewardUnits)
         .where(
           and(
-            eq(rewardUnits.accountingPeriodId, periodId),
+            eq(rewardUnits.accountingPeriodId, period.id),
             eq(rewardUnits.status, "eligible"),
             isNotNull(rewardUnits.artistUserId)
           )
         )
         .groupBy(rewardUnits.artistUserId)
+        .orderBy(asc(rewardUnits.artistUserId))
     ).filter(
       (row): row is { artistUserId: string; unitCount: number } =>
         row.artistUserId !== null
@@ -230,12 +406,7 @@ export const runCreatorRewardsSettlement = async ({
     totalUnits = unitRows.reduce((sum, row) => sum + Number(row.unitCount), 0);
 
   if (!(poolCents > 0) || totalUnits === 0 || unitRows.length === 0) {
-    return {
-      allocationsCreated,
-      earningsRows: 0,
-      emailsSent: 0,
-      skipped: false,
-    };
+    return { earningsRows: 0, emailsSent: 0, poolCents };
   }
 
   let remainingCents = poolCents,
@@ -254,17 +425,38 @@ export const runCreatorRewardsSettlement = async ({
       continue;
     }
 
-    const earningId = `reward-earning:${periodId}:${row.artistUserId}`,
-      [priorEarning] = await db
-        .select({ id: creatorEarnings.id })
+    const earningId = `reward-earning:${period.id}:${row.artistUserId}`,
+      [existingEarning] = await db
+        .select({ status: creatorEarnings.status })
         .from(creatorEarnings)
-        .where(eq(creatorEarnings.artistUserId, row.artistUserId))
-        .limit(1),
-      isFirstEverEarning = !priorEarning,
-      [inserted] = await db
+        .where(eq(creatorEarnings.id, earningId))
+        .limit(1);
+    let touched = false;
+
+    if (existingEarning) {
+      if (existingEarning.status !== "held") {
+        continue;
+      }
+      const updated = await db
+        .update(creatorEarnings)
+        .set({
+          grossAmountCents: shareCents,
+          heldAmountCents: shareCents,
+          quantity: Number(row.unitCount),
+        })
+        .where(
+          and(
+            eq(creatorEarnings.id, earningId),
+            eq(creatorEarnings.status, "held")
+          )
+        )
+        .returning({ id: creatorEarnings.id });
+      touched = updated.length > 0;
+    } else {
+      const inserted = await db
         .insert(creatorEarnings)
         .values({
-          accountingPeriodId: periodId,
+          accountingPeriodId: period.id,
           artistUserId: row.artistUserId,
           currency: "USD",
           earningType: "premium_stream_reward",
@@ -276,19 +468,38 @@ export const runCreatorRewardsSettlement = async ({
         })
         .onConflictDoNothing()
         .returning({ id: creatorEarnings.id });
+      touched = inserted.length > 0;
+    }
 
-    if (!inserted) {
+    if (!touched) {
       continue;
     }
     earningsRows += 1;
 
-    // --- Step 3: milestone emails ---
+    // --- Step 3: milestone emails (idempotent per recipient/milestone) ---
     const recipient = await getUserRecipient(row.artistUserId);
     if (!recipient) {
       continue;
     }
 
-    const [totals] = await db
+    // Exclude this period's own row so a rerun does not mistake the row it is
+    // updating for an earlier earning.
+    const [priorEarning] = await db
+        .select({ id: creatorEarnings.id })
+        .from(creatorEarnings)
+        .where(
+          and(
+            eq(creatorEarnings.artistUserId, row.artistUserId),
+            ne(creatorEarnings.id, earningId),
+            or(
+              isNull(creatorEarnings.accountingPeriodId),
+              ne(creatorEarnings.accountingPeriodId, period.id)
+            )
+          )
+        )
+        .limit(1),
+      isFirstEverEarning = !priorEarning,
+      [totals] = await db
         .select({
           lifetimeGrossCents: sql<number>`coalesce(sum(${creatorEarnings.grossAmountCents}), 0)::int`,
         })
@@ -327,7 +538,7 @@ export const runCreatorRewardsSettlement = async ({
       milestoneEmails.push({
         body: `You're over halfway to your next payout — $${(lifetimeCents / 100).toFixed(2)} earned so far. Keep the momentum going.`,
         heading: "Halfway to your next payout",
-        key: `earnings-halfway/${periodId}/${row.artistUserId}`,
+        key: `earnings-halfway/${period.id}/${row.artistUserId}`,
         subject: "You're halfway to your next payout",
       });
     }
@@ -367,18 +578,210 @@ export const runCreatorRewardsSettlement = async ({
   }
 
   logInfo({
-    allocationsCreated,
     earningsRows,
     emailsSent,
     event: "creator_rewards_settled",
-    periodId,
+    periodId: period.id,
     poolCents,
+    shareBasisPoints: config.creatorShareBasisPoints,
   });
+
+  return { earningsRows, emailsSent, poolCents };
+};
+
+const settleOpenPeriod = async ({
+  config,
+  db,
+  emailQueue,
+  now,
+  period,
+}: {
+  config: RewardConfig;
+  db: SoundKitDb;
+  emailQueue?: Queue<EmailDeliveryQueueMessage> | null;
+  now: Date;
+  period: MonthlyPeriodRow;
+}): Promise<PeriodSettlement> => {
+  if (period.status !== "open") {
+    return {
+      allocationsCreated: 0,
+      allocationsUpdated: 0,
+      earningsRows: 0,
+      emailsSent: 0,
+      poolCents: 0,
+    };
+  }
+
+  const allocationResult = await settleAllocations({
+      config,
+      db,
+      now,
+      period,
+    }),
+    earningResult = await settleEarnings({
+      config,
+      db,
+      emailQueue,
+      period,
+    });
+
+  return { ...allocationResult, ...earningResult };
+};
+
+const closeDuePeriods = async ({
+  currentConfig,
+  db,
+  emailQueue,
+  now,
+}: {
+  currentConfig: RewardConfig;
+  db: SoundKitDb;
+  emailQueue?: Queue<EmailDeliveryQueueMessage> | null;
+  now: Date;
+}) => {
+  const duePeriods = await db
+      .select({
+        endsAt: accountingPeriods.endsAt,
+        id: accountingPeriods.id,
+        startsAt: accountingPeriods.startsAt,
+        status: accountingPeriods.status,
+      })
+      .from(accountingPeriods)
+      .where(
+        and(
+          eq(accountingPeriods.periodType, "monthly"),
+          eq(accountingPeriods.status, "open"),
+          lte(accountingPeriods.endsAt, now)
+        )
+      )
+      .orderBy(asc(accountingPeriods.endsAt));
+  let allocationsCreated = 0,
+    allocationsUpdated = 0,
+    closedPeriods = 0,
+    earningsRows = 0,
+    emailsSent = 0,
+    poolCents = 0;
+
+  for (const period of duePeriods) {
+    const config =
+        (await getActiveRewardConfig(db, period.endsAt)) ?? currentConfig,
+      settlement = await settleOpenPeriod({
+        config,
+        db,
+        emailQueue,
+        now,
+        period,
+      });
+    allocationsCreated += settlement.allocationsCreated;
+    allocationsUpdated += settlement.allocationsUpdated;
+    earningsRows += settlement.earningsRows;
+    emailsSent += settlement.emailsSent;
+    poolCents += settlement.poolCents;
+
+    const closed = await db
+      .update(accountingPeriods)
+      .set({
+        calculatedAt: now,
+        closedAt: now,
+        configurationVersionId: config.id,
+        finalizedAt: now,
+        payableAt: now,
+        status: "closed",
+      })
+      .where(
+        and(
+          eq(accountingPeriods.id, period.id),
+          eq(accountingPeriods.status, "open")
+        )
+      )
+      .returning({ id: accountingPeriods.id });
+    closedPeriods += closed.length;
+  }
 
   return {
     allocationsCreated,
+    allocationsUpdated,
+    closedPeriods,
     earningsRows,
     emailsSent,
+    poolCents,
+  };
+};
+
+export const runCreatorRewardsSettlement = async ({
+  emailQueue,
+  now = new Date(),
+  payoutWorkflow,
+}: {
+  emailQueue?: Queue<EmailDeliveryQueueMessage> | null;
+  now?: Date;
+  payoutWorkflow?: Parameters<typeof scheduleDuePayoutRuns>[0]["workflow"];
+}): Promise<SettlementResult> => {
+  if (!isDatabaseConfigured()) {
+    return {
+      allocationsCreated: 0,
+      allocationsUpdated: 0,
+      closedPeriods: 0,
+      earningsRows: 0,
+      emailsSent: 0,
+      payoutRunsScheduled: 0,
+      periodId: null,
+      poolCents: 0,
+      skipped: true,
+    };
+  }
+
+  const db = createDb(),
+    nowConfig = await getActiveRewardConfig(db, now),
+    { endsAt, startsAt } = monthWindow(now),
+    periodId = await getOrCreateMonthlyPeriod(db, now),
+    currentPeriod = periodId
+      ? await selectMonthlyPeriod(db, startsAt, endsAt)
+      : null;
+
+  if (!nowConfig || !periodId || !currentPeriod) {
+    return {
+      allocationsCreated: 0,
+      allocationsUpdated: 0,
+      closedPeriods: 0,
+      earningsRows: 0,
+      emailsSent: 0,
+      payoutRunsScheduled: 0,
+      periodId,
+      poolCents: 0,
+      skipped: true,
+    };
+  }
+
+  // Settle the open current period first, then run a final settlement for any
+  // period that has ended and close it idempotently. Closing makes the period
+  // visible to the payout scheduler (status <> 'open').
+  const current = await settleOpenPeriod({
+      config: nowConfig,
+      db,
+      emailQueue,
+      now,
+      period: currentPeriod,
+    }),
+    closed = await closeDuePeriods({
+      currentConfig: nowConfig,
+      db,
+      emailQueue,
+      now,
+    }),
+    payoutResult = await scheduleDuePayoutRuns({ workflow: payoutWorkflow });
+
+  return {
+    allocationsCreated:
+      current.allocationsCreated + closed.allocationsCreated,
+    allocationsUpdated:
+      current.allocationsUpdated + closed.allocationsUpdated,
+    closedPeriods: closed.closedPeriods,
+    earningsRows: current.earningsRows + closed.earningsRows,
+    emailsSent: current.emailsSent + closed.emailsSent,
+    payoutRunsScheduled: payoutResult.scheduled,
+    periodId,
+    poolCents: current.poolCents + closed.poolCents,
     skipped: false,
   };
 };

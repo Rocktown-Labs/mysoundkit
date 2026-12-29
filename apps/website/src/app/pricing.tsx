@@ -21,10 +21,8 @@ export const Route = createFileRoute("/pricing")({
 const descriptions = {
   artist_free: "Start your independent artist profile with one account.",
   fan_free: "Discover public releases and build your library.",
-  soundkit_premium_artist:
-    "Unlock creator rewards, live tools, and a five-seat workspace.",
-  soundkit_premium_fan:
-    "Unlock premium listening, live access, and a five-seat workspace.",
+  soundkit_premium:
+    "Unlock creator tools, live battles, premium listening, and a five-seat workspace. Premium memberships fund the monthly creator pool, split by qualified plays.",
 } as const;
 
 function PricingPage() {
@@ -36,12 +34,7 @@ function PricingPage() {
     plans = (
       plansQuery.data?.length ? plansQuery.data : fallbackBillingPlans
     ).filter((plan) =>
-      [
-        "artist_free",
-        "fan_free",
-        "soundkit_premium_artist",
-        "soundkit_premium_fan",
-      ].includes(plan.code)
+      ["artist_free", "fan_free", "soundkit_premium"].includes(plan.code)
     ),
     visiblePlans = [
       plans.find((plan) => plan.code === `${accountType}_free`),
@@ -54,7 +47,7 @@ function PricingPage() {
         window.location.assign("/signup");
         return;
       }
-      if (!code.startsWith("soundkit_premium_")) {
+      if (code !== "soundkit_premium") {
         window.location.assign(accountType === "artist" ? "/dashboard" : "/");
         return;
       }
@@ -81,13 +74,14 @@ function PricingPage() {
   return (
     <main className="mx-auto max-w-5xl px-4 py-16 md:px-6">
       <div className="mx-auto mb-12 max-w-2xl text-center">
-        <Badge variant="outline">Simple plans. Direct artist support.</Badge>
+        <Badge variant="outline">One Premium plan for fans and artists.</Badge>
         <h1 className="mt-5 text-4xl font-black md:text-6xl">
           Choose your SoundKit plan
         </h1>
         <p className="mt-5 text-muted-foreground">
-          Free gives you one account. Premium adds the full experience and up to
-          five total accounts or seats.
+          Free gives you one account. SoundKit Premium is $14.99/month and adds
+          creator tools, live battles, premium listening, and up to five total
+          accounts or seats.
         </p>
       </div>
       {plansQuery.isLoading ? (
@@ -109,7 +103,7 @@ function PricingPage() {
               key={plan.code}
               onSelect={() => void handlePlan(plan.code)}
               plan={{ ...plan, maxSeats: plan.maxSeats ?? 1 }}
-              selected={plan.code.startsWith("soundkit_premium_")}
+              selected={plan.code === "soundkit_premium"}
             />
           ))}
         </div>

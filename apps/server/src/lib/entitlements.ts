@@ -1,3 +1,4 @@
+/* oxlint-disable one-var, sort-vars */
 import { createDb, isDatabaseConfigured } from "@soundkit/db";
 import { member, subscription } from "@soundkit/db/schema/auth";
 import {
@@ -6,7 +7,11 @@ import {
 } from "@soundkit/db/schema/plans";
 import { and, eq, inArray } from "drizzle-orm";
 
-import { CONFIGURED_PAID_PLAN_CODES } from "./plan-codes";
+import {
+  CONFIGURED_PAID_PLAN_CODES,
+  isPremiumPlanCode,
+} from "./plan-codes";
+import { PREMIUM_PLAN_ENTITLEMENTS } from "./billing";
 import type { AppEnv, AuthenticatedSession, AuthenticatedUser } from "./types";
 
 const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]),
@@ -140,6 +145,7 @@ const defaultEntitlements = (): EntitlementSnapshot => ({
     plan: string;
   }) =>
     CONFIGURED_PAID_PLAN_CODES.has(plan) ||
+    isPremiumPlanCode(plan) ||
     (monthlyPriceCents !== null && monthlyPriceCents > 0);
 
 // The resolver intentionally combines workspace, subscription, catalog, and override precedence.
@@ -233,30 +239,39 @@ export const resolveEntitlements = async ({
       entitlementRows.map(({ key, value }) => [key, value] as const)
     ),
     paidPlan = isPaidSubscription(activeSubscription),
+    singlePremium =
+      activeSubscription.plan === "soundkit_premium" ||
+      activeSubscription.audience === "all",
     artistPlan =
       activeSubscription.audience === "artist" ||
-      activeSubscription.plan.startsWith("artist_"),
+      activeSubscription.plan.startsWith("artist_") ||
+      singlePremium ||
+      activeSubscription.plan === "soundkit_premium_artist",
     catalogEntitlements = new Map(
-      Object.entries(activeSubscription.planEntitlements ?? {}).map(
-        ([key, value]) => [key, String(value)] as const
-      )
+      Object.entries(
+        activeSubscription.planEntitlements ??
+          (singlePremium ? PREMIUM_PLAN_ENTITLEMENTS : {})
+      ).map(([key, value]) => [key, String(value)] as const)
     ),
     resolveValue = (keys: readonly string[]) =>
       entitlementValue(entitlementMap, keys) ??
       entitlementValue(catalogEntitlements, keys),
     canViewLiveBattles =
-      resolveValue(ENTITLEMENT_KEYS.canViewLiveBattles) ?? paidPlan,
+      resolveValue(ENTITLEMENT_KEYS.canViewLiveBattles) ??
+      (paidPlan || isPremiumPlanCode(activeSubscription.plan)),
     canVoteLiveBattles =
       resolveValue(ENTITLEMENT_KEYS.canVoteLiveBattles) ?? canViewLiveBattles,
     canHostLiveStreams =
       resolveValue(ENTITLEMENT_KEYS.canHostLiveStreams) ??
-      (artistPlan && paidPlan),
+      ((artistPlan || singlePremium) && paidPlan),
     canCreateLiveBattles =
       resolveValue(ENTITLEMENT_KEYS.canCreateLiveBattles) ??
-      (artistPlan && paidPlan),
+      ((artistPlan || singlePremium) && paidPlan),
     canWatchCreatorStreams =
-      resolveValue(ENTITLEMENT_KEYS.canWatchCreatorStreams) ?? paidPlan,
-    canWatchVod = resolveValue(ENTITLEMENT_KEYS.canWatchVod) ?? paidPlan,
+      resolveValue(ENTITLEMENT_KEYS.canWatchCreatorStreams) ??
+      (paidPlan || singlePremium),
+    canWatchVod =
+      resolveValue(ENTITLEMENT_KEYS.canWatchVod) ?? (paidPlan || singlePremium),
     canSellProducts =
       resolveValue(ENTITLEMENT_KEYS.canSellProducts) ??
       (artistPlan && paidPlan),
@@ -270,6 +285,7 @@ export const resolveEntitlements = async ({
     isPremium =
       isPremiumOverride ??
       (paidPlan ||
+        isPremiumPlanCode(activeSubscription.plan) ||
         canHostLiveStreams ||
         canCreateLiveBattles ||
         canWatchCreatorStreams);

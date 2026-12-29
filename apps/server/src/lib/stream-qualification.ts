@@ -6,7 +6,11 @@ import { and, eq, inArray } from "drizzle-orm";
 import { shouldExcludeArtistSeatStream } from "./stream-qualification-rules";
 
 const ACTIVE_SUBSCRIPTION_STATUSES = ["active", "trialing"] as const,
-  ARTIST_PREMIUM_PLAN_CODES = ["soundkit_premium_artist", "artist_team"];
+  ARTIST_PREMIUM_PLAN_CODES = [
+    "soundkit_premium",
+    "soundkit_premium_artist",
+    "artist_team",
+  ];
 
 export const isListenerOnTrackArtistPlan = async ({
   listenerUserId,

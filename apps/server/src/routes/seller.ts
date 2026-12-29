@@ -10,6 +10,7 @@ import {
   resolveEntitlements,
   unauthorizedMessage,
 } from "@/lib/entitlements";
+import { isPremiumPlanCode } from "@/lib/plan-codes";
 import {
   createSellerAccountLinkBodySchema,
   messageResponseSchema,
@@ -36,7 +37,8 @@ const app = new OpenAPIHono<AppEnv>(),
         : null,
       user,
     });
-    return entitlements.activePlanCode === "soundkit_premium_artist" &&
+    return entitlements.activePlanCode &&
+      isPremiumPlanCode(entitlements.activePlanCode) &&
       entitlements.isPremium
       ? user
       : null;
@@ -48,7 +50,7 @@ app.post("/account-session", async (c) => {
   }
   const user = await resolvePremiumArtist(c);
   if (!user) {
-    return c.json({ message: "Artist Premium is required." }, 403);
+    return c.json({ message: "SoundKit Premium is required." }, 403);
   }
   const session = c.get("session"),
     organizationId = await resolveActiveOrganizationId({
@@ -145,7 +147,7 @@ app.openapi(
       ),
       [HttpStatusCodes.FORBIDDEN]: jsonContent(
         messageResponseSchema,
-        "Artist Premium required"
+        "SoundKit Premium required"
       ),
       [HttpStatusCodes.UNAUTHORIZED]: jsonContent(
         messageResponseSchema,
@@ -162,7 +164,7 @@ app.openapi(
 
     if (!user) {
       return c.json(
-        { message: "Artist Premium is required." },
+        { message: "SoundKit Premium is required." },
         HttpStatusCodes.FORBIDDEN
       );
     }

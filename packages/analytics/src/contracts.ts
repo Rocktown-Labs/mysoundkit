@@ -109,6 +109,7 @@ const propertyEnums: Record<string, readonly string[]> = {
     selected_plan: [
       "artist_free",
       "fan_free",
+      "soundkit_premium",
       "soundkit_premium_artist",
       "soundkit_premium_fan",
     ],

@@ -1,5 +1,11 @@
 /* eslint-disable one-var, sort-vars, complexity, unicorn/max-nested-calls, no-nested-ternary, unicorn/no-nested-ternary */
 import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
+import {
+  LEGACY_PREMIUM_PLAN_CODES,
+  PREMIUM_PLAN_CODES,
+  PREMIUM_PLAN_CODE,
+} from "@soundkit/auth/plan-limits";
+import { getActivePremiumPriceVersion } from "@soundkit/auth/premium-pricing";
 import { createDb, isDatabaseConfigured } from "@soundkit/db";
 import {
   onboardingProgress,
@@ -7,10 +13,11 @@ import {
   userNotifications,
   userProfiles,
 } from "@soundkit/db/schema/app";
-import { subscription, user } from "@soundkit/db/schema/auth";
+import { member, subscription, user } from "@soundkit/db/schema/auth";
 import { platformFees, transactions } from "@soundkit/db/schema/payments";
 import {
   planCatalog,
+  premiumPriceVersions,
   subscriptionEntitlements,
 } from "@soundkit/db/schema/plans";
 import { env } from "@soundkit/env/server";
@@ -21,7 +28,16 @@ import jsonContent from "stoker/openapi/helpers/json-content";
 import jsonContentRequired from "stoker/openapi/helpers/json-content-required";
 
 import { isAdminUser } from "@/lib/admin";
+import { PREMIUM_PLAN_ENTITLEMENTS } from "@/lib/billing";
 import { enqueueTransactionalEmail } from "@/lib/email-delivery";
+import {
+  ensurePremiumPriceVersion,
+  updatePlanCatalogPremiumPrice,
+} from "@/lib/premium-price-versions";
+import {
+  buildRepricingDryRun,
+  selectLegacyCohortForRepricing,
+} from "@/lib/premium-repricing";
 import {
   adminFinanceSummarySchema,
   adminImportStripePlanBodySchema,
@@ -42,6 +58,8 @@ import {
   listStripeProducts,
   listStripeWebhookEndpoints,
   retrieveStripePrice,
+  retrieveStripeSubscription,
+  updateStripeSubscriptionPrice,
 } from "@/lib/stripe";
 import type {
   StripeListResponse,
@@ -62,19 +80,15 @@ const app = new OpenAPIHono<AppEnv>(),
     string,
     { annual: string | null; monthly: string | null }
   > = {
-    soundkit_premium_artist: {
-      annual: "STRIPE_SOUNDKIT_PREMIUM_ARTIST_ANNUAL_PRICE_ID",
-      monthly: "STRIPE_SOUNDKIT_PREMIUM_ARTIST_MONTHLY_PRICE_ID",
-    },
-    soundkit_premium_fan: {
-      annual: "STRIPE_SOUNDKIT_PREMIUM_FAN_ANNUAL_PRICE_ID",
-      monthly: "STRIPE_SOUNDKIT_PREMIUM_FAN_MONTHLY_PRICE_ID",
+    soundkit_premium: {
+      annual: null,
+      monthly: "STRIPE_SOUNDKIT_PREMIUM_MONTHLY_PRICE_ID",
     },
   };
 
 interface DefaultPlanItem {
-  annualPriceCents: number;
-  audience: "artist" | "fan";
+  annualPriceCents: number | null;
+  audience: "all" | "artist" | "fan";
   code: string;
   entitlements: Record<string, boolean | number | string>;
   isActive: boolean;
@@ -87,7 +101,7 @@ interface DefaultPlanItem {
 
 const DEFAULT_PLANS: DefaultPlanItem[] = [
     {
-      annualPriceCents: 0,
+      annualPriceCents: null,
       audience: "artist",
       code: "artist_free",
       entitlements: {},
@@ -99,22 +113,19 @@ const DEFAULT_PLANS: DefaultPlanItem[] = [
       stripeMonthlyPriceId: "",
     },
     {
-      annualPriceCents: 18_000,
-      audience: "artist",
-      code: "soundkit_premium_artist",
-      entitlements: {
-        canCreateLiveBattles: true,
-        canHostLiveStreams: true,
-      },
+      annualPriceCents: null,
+      audience: "all",
+      code: PREMIUM_PLAN_CODE,
+      entitlements: PREMIUM_PLAN_ENTITLEMENTS,
       isActive: true,
       maxSeats: 5,
-      monthlyPriceCents: 2299,
-      name: "SoundKit Premium Artist",
+      monthlyPriceCents: 1499,
+      name: "SoundKit Premium",
       stripeAnnualPriceId: "",
       stripeMonthlyPriceId: "",
     },
     {
-      annualPriceCents: 0,
+      annualPriceCents: null,
       audience: "fan",
       code: "fan_free",
       entitlements: {},
@@ -122,22 +133,6 @@ const DEFAULT_PLANS: DefaultPlanItem[] = [
       maxSeats: 1,
       monthlyPriceCents: 0,
       name: "SoundKit Free Fan",
-      stripeAnnualPriceId: "",
-      stripeMonthlyPriceId: "",
-    },
-    {
-      annualPriceCents: 18_000,
-      audience: "fan",
-      code: "soundkit_premium_fan",
-      entitlements: {
-        accessExclusiveLiveBattles: true,
-        listeningPartiesUnlimited: true,
-        voteInBattleRounds: true,
-      },
-      isActive: true,
-      maxSeats: 5,
-      monthlyPriceCents: 2299,
-      name: "SoundKit Premium Fan",
       stripeAnnualPriceId: "",
       stripeMonthlyPriceId: "",
     },
@@ -150,6 +145,15 @@ const DEFAULT_PLANS: DefaultPlanItem[] = [
     await db
       .delete(planCatalog)
       .where(inArray(planCatalog.code, ["artist_team", "fan_family"]));
+    await db
+      .update(planCatalog)
+      .set({ isActive: false })
+      .where(
+        inArray(planCatalog.code, [
+          "soundkit_premium_artist",
+          "soundkit_premium_fan",
+        ])
+      );
     for (const plan of DEFAULT_PLANS) {
       await db
         .insert(planCatalog)
@@ -157,6 +161,7 @@ const DEFAULT_PLANS: DefaultPlanItem[] = [
         .onConflictDoUpdate({
           set: {
             annualPriceCents: plan.annualPriceCents,
+            audience: plan.audience,
             entitlements: plan.entitlements,
             isActive: true,
             maxSeats: plan.maxSeats,
@@ -351,7 +356,9 @@ const serializePlan = (plan: typeof planCatalog.$inferSelect) => {
               amountCents: plan.monthlyPriceCents,
               code: plan.code,
               interval: "month",
+              lookupKey: `${plan.code}_month_${plan.monthlyPriceCents}`,
               productId: product.id,
+              transferLookupKey: false,
             });
             monthlyPriceId = createdPrice?.id ?? null;
           }
@@ -376,7 +383,9 @@ const serializePlan = (plan: typeof planCatalog.$inferSelect) => {
               amountCents: plan.annualPriceCents,
               code: plan.code,
               interval: "year",
+              lookupKey: `${plan.code}_year_${plan.annualPriceCents}`,
               productId: product.id,
+              transferLookupKey: false,
             });
             annualPriceId = createdPrice?.id ?? null;
           }
@@ -853,7 +862,8 @@ app.openapi(
     tags: ["Admin Finance"],
   }),
   async (c) => {
-    if (!isAdminUser(c.get("user"))) {
+    const adminUser = c.get("user");
+    if (!isAdminUser(adminUser)) {
       return c.json(
         { message: "Admin access is required." },
         HttpStatusCodes.FORBIDDEN
@@ -938,6 +948,27 @@ app.openapi(
         })
         .where(eq(planCatalog.code, plan.code));
 
+      if (
+        plan.code === PREMIUM_PLAN_CODE &&
+        monthlyPriceId &&
+        isUsableStripePriceId(monthlyPriceId)
+      ) {
+        const version = await ensurePremiumPriceVersion({
+          createdByUserId: adminUser?.id ?? null,
+          db,
+          effectiveFrom: new Date(),
+          stripePriceId: monthlyPriceId,
+          unitAmountCents: plan.monthlyPriceCents,
+        });
+        if (version) {
+          await updatePlanCatalogPremiumPrice({
+            db,
+            monthlyPriceCents: version.unitAmountCents,
+            stripeMonthlyPriceId: version.stripePriceId,
+          });
+        }
+      }
+
       results.push({
         annualPriceId,
         code: plan.code,
@@ -999,7 +1030,8 @@ app.openapi(
       );
     }
 
-    const body = c.req.valid("json"),
+    const adminUser = c.get("user"),
+      body = c.req.valid("json"),
       monthlyPriceId = body.monthlyPriceId?.trim() || null,
       annualPriceId = body.annualPriceId?.trim() || null,
       validationMessage = await validateStripePriceImport({
@@ -1015,13 +1047,50 @@ app.openapi(
     }
 
     if (isDatabaseConfigured()) {
-      await createDb()
+      const db = createDb(),
+        [existingPlan] = await db
+          .select()
+          .from(planCatalog)
+          .where(eq(planCatalog.code, body.code))
+          .limit(1),
+        importedPrice =
+          body.code === PREMIUM_PLAN_CODE && monthlyPriceId
+            ? await retrieveStripePrice(monthlyPriceId).catch(() => null)
+            : null,
+        importedAmount =
+          typeof importedPrice?.unit_amount === "number" &&
+          importedPrice.unit_amount > 0
+            ? importedPrice.unit_amount
+            : (existingPlan?.monthlyPriceCents ?? 1499);
+
+      await db
         .update(planCatalog)
         .set({
           ...(annualPriceId ? { stripeAnnualPriceId: annualPriceId } : {}),
           ...(monthlyPriceId ? { stripeMonthlyPriceId: monthlyPriceId } : {}),
+          ...(body.code === PREMIUM_PLAN_CODE
+            ? {
+                annualPriceCents: null,
+                monthlyPriceCents: importedAmount,
+                stripeAnnualPriceId: null,
+              }
+            : {}),
         })
         .where(eq(planCatalog.code, body.code));
+
+      if (
+        body.code === PREMIUM_PLAN_CODE &&
+        monthlyPriceId &&
+        isUsableStripePriceId(monthlyPriceId)
+      ) {
+        await ensurePremiumPriceVersion({
+          createdByUserId: adminUser?.id ?? null,
+          db,
+          effectiveFrom: new Date(),
+          stripePriceId: monthlyPriceId,
+          unitAmountCents: importedAmount,
+        });
+      }
     }
 
     return c.json(await loadPaymentOverview(), HttpStatusCodes.OK);
@@ -1241,19 +1310,19 @@ app.post("/payments/grant-premium", async (c) => {
       planCode?: string;
       userIds?: string[];
     },
-    premiumPlanCodes = [
-      "soundkit_premium_artist",
-      "soundkit_premium_fan",
-    ] as const,
-    planCode = body.planCode?.trim() || "soundkit_premium_artist";
+    requestedPlanCode = body.planCode?.trim() || PREMIUM_PLAN_CODE;
   if (
-    !premiumPlanCodes.includes(planCode as (typeof premiumPlanCodes)[number])
+    requestedPlanCode !== PREMIUM_PLAN_CODE &&
+    !LEGACY_PREMIUM_PLAN_CODES.includes(
+      requestedPlanCode as (typeof LEGACY_PREMIUM_PLAN_CODES)[number]
+    )
   ) {
     return c.json(
-      { message: "Select the artist or fan SoundKit Premium plan." },
+      { message: "Select the SoundKit Premium plan." },
       HttpStatusCodes.BAD_REQUEST
     );
   }
+  const planCode = PREMIUM_PLAN_CODE;
   const userIds = [...new Set(body.userIds)].slice(0, 50);
   if (userIds.length === 0) {
     return c.json(
@@ -1301,7 +1370,7 @@ app.post("/payments/grant-premium", async (c) => {
       .where(
         and(
           eq(subscription.referenceId, target.id),
-          inArray(subscription.plan, [...premiumPlanCodes])
+          inArray(subscription.plan, [...PREMIUM_PLAN_CODES])
         )
       );
     const [existing] = await db
@@ -1319,6 +1388,7 @@ app.post("/payments/grant-premium", async (c) => {
       ? db
           .update(subscription)
           .set({
+            billedAmountCents: 0,
             billingInterval: "year",
             cancelAt: null,
             cancelAtPeriodEnd: false,
@@ -1326,16 +1396,19 @@ app.post("/payments/grant-premium", async (c) => {
             endedAt: null,
             periodEnd,
             periodStart: now,
+            premiumPriceVersionId: null,
             status: "active",
           })
           .where(eq(subscription.id, existing.id))
       : db.insert(subscription).values({
+          billedAmountCents: 0,
           billingInterval: "year",
           cancelAtPeriodEnd: false,
           id: subscriptionId,
           periodEnd,
           periodStart: now,
           plan: planCode,
+          premiumPriceVersionId: null,
           referenceId: target.id,
           seats: 1,
           status: "active",
@@ -1400,6 +1473,374 @@ app.post("/payments/grant-premium", async (c) => {
       message: `Premium access granted to ${targets.length} user${targets.length === 1 ? "" : "s"}.`,
       planCode,
       users: targets,
+    },
+    HttpStatusCodes.OK
+  );
+});
+
+app.post("/payments/premium-price-versions", async (c) => {
+  const adminUser = c.get("user");
+  if (!isAdminUser(adminUser)) {
+    return c.json(
+      { message: "Admin access is required." },
+      HttpStatusCodes.FORBIDDEN
+    );
+  }
+  if (!isDatabaseConfigured()) {
+    return c.json(
+      { message: "Database is required to create a price version." },
+      HttpStatusCodes.SERVICE_UNAVAILABLE
+    );
+  }
+
+  const body = (await c.req.json().catch(() => ({}))) as {
+      effectiveFrom?: string;
+      metadata?: Record<string, unknown>;
+      stripePriceId?: string;
+      unitAmountCents?: number;
+    },
+    db = createDb(),
+    hasStripe = Boolean(getEnvValue("STRIPE_SECRET_KEY"));
+
+  let stripePriceId = body.stripePriceId?.trim() ?? "",
+    unitAmountCents =
+      typeof body.unitAmountCents === "number" &&
+      Number.isInteger(body.unitAmountCents) &&
+      body.unitAmountCents > 0
+        ? body.unitAmountCents
+        : null;
+
+  if (!stripePriceId && !unitAmountCents) {
+    return c.json(
+      { message: "Provide a Stripe price ID or a positive unit amount." },
+      HttpStatusCodes.BAD_REQUEST
+    );
+  }
+
+  if (!stripePriceId && !hasStripe) {
+    return c.json(
+      {
+        message:
+          "STRIPE_SECRET_KEY is required to create a new Premium Stripe price.",
+      },
+      HttpStatusCodes.SERVICE_UNAVAILABLE
+    );
+  }
+
+  if (!stripePriceId && unitAmountCents) {
+    try {
+      const [productList, priceList] = await Promise.all([
+          listStripeProducts(),
+          listStripePrices(),
+        ]),
+        products = productList?.data ?? [],
+        product =
+          products.find(
+            (candidate) =>
+              candidate.metadata?.soundkit_plan_code === PREMIUM_PLAN_CODE
+          ) ??
+          products.find((candidate) =>
+            candidate.name.trim().toLowerCase().includes("soundkit premium")
+          ) ??
+          (await createStripeProduct({
+            code: PREMIUM_PLAN_CODE,
+            name: "SoundKit Premium",
+          }));
+
+      if (!product) {
+        return c.json(
+          { message: "Unable to find or create the Premium Stripe product." },
+          HttpStatusCodes.SERVICE_UNAVAILABLE
+        );
+      }
+
+      const matched = (priceList?.data ?? []).find(
+        (price) =>
+          price.active &&
+          (typeof price.product === "string"
+            ? price.product === product.id
+            : price.product.id === product.id) &&
+          price.recurring?.interval === "month" &&
+          price.currency.toLowerCase() === "usd" &&
+          price.unit_amount === unitAmountCents
+      );
+      stripePriceId = matched?.id ?? "";
+
+      if (!stripePriceId) {
+        const created = await createStripeRecurringPrice({
+          amountCents: unitAmountCents,
+          code: PREMIUM_PLAN_CODE,
+          interval: "month",
+          lookupKey: `${PREMIUM_PLAN_CODE}_month_${unitAmountCents}`,
+          productId: product.id,
+          transferLookupKey: false,
+        });
+        stripePriceId = created?.id ?? "";
+      }
+    } catch (error) {
+      console.error("Stripe Premium price creation failed", error);
+    }
+
+    if (!stripePriceId) {
+      return c.json(
+        { message: "Unable to create a new Premium Stripe price." },
+        HttpStatusCodes.SERVICE_UNAVAILABLE
+      );
+    }
+  }
+
+  if (stripePriceId) {
+    if (hasStripe) {
+      const price = await retrieveStripePrice(stripePriceId).catch(() => null);
+      if (
+        !price ||
+        !price.active ||
+        price.currency.toLowerCase() !== "usd" ||
+        typeof price.unit_amount !== "number" ||
+        price.unit_amount <= 0 ||
+        (price.recurring?.interval && price.recurring.interval !== "month")
+      ) {
+        return c.json(
+          { message: "The Stripe price must be an active monthly USD price." },
+          HttpStatusCodes.BAD_REQUEST
+        );
+      }
+      if (unitAmountCents && unitAmountCents !== price.unit_amount) {
+        return c.json(
+          { message: "unitAmountCents does not match the Stripe price." },
+          HttpStatusCodes.BAD_REQUEST
+        );
+      }
+      unitAmountCents = price.unit_amount;
+    } else if (!unitAmountCents) {
+      return c.json(
+        {
+          message: "unitAmountCents is required when Stripe is not configured.",
+        },
+        HttpStatusCodes.BAD_REQUEST
+      );
+    }
+  }
+
+  if (!unitAmountCents) {
+    return c.json(
+      { message: "A positive unit amount is required." },
+      HttpStatusCodes.BAD_REQUEST
+    );
+  }
+
+  const effectiveFrom = body.effectiveFrom
+    ? new Date(body.effectiveFrom)
+    : new Date();
+  if (Number.isNaN(effectiveFrom.getTime())) {
+    return c.json(
+      { message: "effectiveFrom must be a valid ISO date." },
+      HttpStatusCodes.BAD_REQUEST
+    );
+  }
+
+  const version = await ensurePremiumPriceVersion({
+    createdByUserId: adminUser?.id ?? null,
+    db,
+    effectiveFrom,
+    metadata: body.metadata ?? null,
+    stripePriceId,
+    unitAmountCents,
+  });
+  if (!version) {
+    return c.json(
+      { message: "Unable to record the Premium price version." },
+      HttpStatusCodes.SERVICE_UNAVAILABLE
+    );
+  }
+
+  if (version.effectiveFrom <= new Date()) {
+    await updatePlanCatalogPremiumPrice({
+      db,
+      monthlyPriceCents: version.unitAmountCents,
+      stripeMonthlyPriceId: version.stripePriceId,
+    });
+  }
+
+  return c.json(
+    {
+      message: `Premium price version recorded at ${version.unitAmountCents} cents/month.`,
+      premiumPriceVersion: version,
+      stripePriceId: version.stripePriceId,
+      unitAmountCents: version.unitAmountCents,
+    },
+    HttpStatusCodes.CREATED
+  );
+});
+
+app.post("/payments/reprice-legacy-premium", async (c) => {
+  const adminUser = c.get("user");
+  if (!isAdminUser(adminUser)) {
+    return c.json(
+      { message: "Admin access is required." },
+      HttpStatusCodes.FORBIDDEN
+    );
+  }
+  if (!isDatabaseConfigured()) {
+    return c.json(
+      { message: "Database is required to reprice Premium subscriptions." },
+      HttpStatusCodes.SERVICE_UNAVAILABLE
+    );
+  }
+
+  const body = (await c.req.json().catch(() => ({}))) as {
+      dryRun?: boolean;
+      prorationBehavior?: string;
+      subscriptionIds?: string[];
+      targetPriceVersionId?: string;
+      userIds?: string[];
+    },
+    db = createDb(),
+    prorationBehavior =
+      body.prorationBehavior === "always_invoice" ||
+      body.prorationBehavior === "create_prorations" ||
+      body.prorationBehavior === "none"
+        ? body.prorationBehavior
+        : "create_prorations",
+    dryRun = body.dryRun !== false,
+    selectedTargetVersions = body.targetPriceVersionId
+      ? await db
+          .select()
+          .from(premiumPriceVersions)
+          .where(eq(premiumPriceVersions.id, body.targetPriceVersionId))
+          .limit(1)
+      : [],
+    selectedTargetVersion = selectedTargetVersions.at(0),
+    fallbackTargetVersion = body.targetPriceVersionId
+      ? null
+      : await getActivePremiumPriceVersion(new Date()),
+    targetVersion = selectedTargetVersion ?? fallbackTargetVersion;
+
+  if (
+    !targetVersion ||
+    targetVersion.planCode !== PREMIUM_PLAN_CODE ||
+    !isUsableStripePriceId(targetVersion.stripePriceId)
+  ) {
+    return c.json(
+      { message: "No active, usable Premium price version is configured." },
+      HttpStatusCodes.BAD_REQUEST
+    );
+  }
+
+  const rows = await db
+      .select({
+        billedAmountCents: subscription.billedAmountCents,
+        plan: subscription.plan,
+        premiumPriceVersionId: subscription.premiumPriceVersionId,
+        referenceId: subscription.referenceId,
+        status: subscription.status,
+        stripeSubscriptionId: subscription.stripeSubscriptionId,
+        subscriptionId: subscription.id,
+        userId: sql<string | null>`coalesce(${user.id}, ${member.userId})`,
+      })
+      .from(subscription)
+      .leftJoin(user, eq(user.id, subscription.referenceId))
+      .leftJoin(
+        member,
+        and(
+          eq(member.organizationId, subscription.referenceId),
+          eq(member.role, "owner")
+        )
+      )
+      .where(inArray(subscription.status, ["active", "trialing"])),
+    candidates = selectLegacyCohortForRepricing({
+      candidates: rows,
+      subscriptionIds: body.subscriptionIds,
+      userIds: body.userIds,
+    });
+
+  if (dryRun) {
+    return c.json(
+      buildRepricingDryRun({
+        candidates,
+        prorationBehavior,
+        targetPriceId: targetVersion.stripePriceId,
+        targetPriceVersionId: targetVersion.id,
+        targetUnitAmountCents: targetVersion.unitAmountCents,
+      }),
+      HttpStatusCodes.OK
+    );
+  }
+
+  const hasStripe = Boolean(getEnvValue("STRIPE_SECRET_KEY")),
+    results: {
+      error?: string;
+      status: "failed" | "skipped" | "updated";
+      stripeUpdated?: boolean;
+      subscriptionId: string;
+    }[] = [];
+  let updatedCount = 0;
+
+  for (const candidate of candidates) {
+    if (candidate.stripeSubscriptionId && !hasStripe) {
+      results.push({
+        status: "skipped",
+        subscriptionId: candidate.subscriptionId,
+      });
+      continue;
+    }
+
+    if (candidate.stripeSubscriptionId) {
+      try {
+        const stripeSubscription = await retrieveStripeSubscription(
+            candidate.stripeSubscriptionId
+          ),
+          item = stripeSubscription?.items?.data?.[0];
+        if (!item) {
+          throw new Error("Stripe subscription item is missing.");
+        }
+        await updateStripeSubscriptionPrice({
+          idempotencyKey: `premium-reprice:${candidate.subscriptionId}:${targetVersion.id}:${prorationBehavior}`,
+          priceId: targetVersion.stripePriceId,
+          prorationBehavior,
+          subscriptionId: candidate.stripeSubscriptionId,
+          subscriptionItemId: item.id,
+        });
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Stripe update failed.";
+        results.push({
+          error: message,
+          status: "failed",
+          subscriptionId: candidate.subscriptionId,
+        });
+        continue;
+      }
+    }
+
+    await db
+      .update(subscription)
+      .set({
+        billedAmountCents: targetVersion.unitAmountCents,
+        plan: PREMIUM_PLAN_CODE,
+        premiumPriceVersionId: targetVersion.id,
+        updatedAt: new Date(),
+      })
+      .where(eq(subscription.id, candidate.subscriptionId));
+    updatedCount += 1;
+    results.push({
+      status: "updated",
+      stripeUpdated: Boolean(candidate.stripeSubscriptionId),
+      subscriptionId: candidate.subscriptionId,
+    });
+  }
+
+  return c.json(
+    {
+      candidateCount: candidates.length,
+      dryRun: false,
+      message: `Moved ${updatedCount} Premium subscription${updatedCount === 1 ? "" : "s"} to ${targetVersion.unitAmountCents} cents/month.`,
+      prorationBehavior,
+      results,
+      targetBilledAmountCents: targetVersion.unitAmountCents,
+      targetPriceId: targetVersion.stripePriceId,
+      targetPriceVersionId: targetVersion.id,
+      updatedCount,
     },
     HttpStatusCodes.OK
   );

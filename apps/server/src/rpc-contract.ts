@@ -1218,6 +1218,16 @@ export const rpcContract = new Hono()
     jsonValidator(genericJsonBodySchema),
     (c) => c.json({} as Record<string, unknown>)
   )
+  .post(
+    "/v1/admin/finance/payments/premium-price-versions",
+    jsonValidator(genericJsonBodySchema),
+    (c) => c.json({} as Record<string, unknown>, 201)
+  )
+  .post(
+    "/v1/admin/finance/payments/reprice-legacy-premium",
+    jsonValidator(genericJsonBodySchema),
+    (c) => c.json({} as Record<string, unknown>)
+  )
   .get("/v1/admin/open-verses", genericQueryValidator, (c) =>
     c.json([] as Record<string, unknown>[])
   )

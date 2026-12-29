@@ -40,7 +40,7 @@ export const buildArtistSetupGuideTasks = (
         ? "Your connected account is ready to receive sales and creator earnings."
         : state.capabilities.canReceivePayouts
           ? "Finish verification so fans can support you and you can receive payouts."
-          : "Unlock Artist Premium to connect payouts, sell releases, and receive creator earnings.",
+          : "Unlock SoundKit Premium to connect payouts, sell releases, and receive creator earnings.",
       href: "/dashboard/career/payments",
       id: "monetization",
       status: paymentsReady ? "completed" : "available",
@@ -111,7 +111,7 @@ export const buildArtistSetupGuideTasks = (
       description: state.battleKits.count
         ? "Your Battle Kit is ready for live competition."
         : !state.capabilities.canCreateLiveBattles
-          ? "Artist Premium unlocks battles after you have four released, playable tracks."
+          ? "SoundKit Premium unlocks battles after you have four released, playable tracks."
           : !hasEnoughTracksForBattleKit
             ? `Release ${Math.max(0, state.battleKits.minimumReleasedTracks - state.catalog.releasedPlayableTrackCount)} more playable track${state.battleKits.minimumReleasedTracks - state.catalog.releasedPlayableTrackCount === 1 ? "" : "s"} to build a Battle Kit.`
             : "Choose four released, playable tracks and name your Battle Kit.",

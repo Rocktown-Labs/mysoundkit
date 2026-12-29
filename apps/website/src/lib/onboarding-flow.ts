@@ -89,10 +89,9 @@ export const parseArtistOnboardingDraft = (
       typeof parsed.primaryGenre === "string" ? parsed.primaryGenre : "",
     roles: roles.length > 0 ? roles : ["musician"],
     selectedPlanCode:
-      parsed.selectedPlanCode === "artist_free" ||
-      parsed.selectedPlanCode === "soundkit_premium_artist"
-        ? parsed.selectedPlanCode
-        : "soundkit_premium_artist",
+      parsed.selectedPlanCode === "artist_free"
+        ? "artist_free"
+        : "soundkit_premium",
     stateValue: typeof parsed.stateValue === "string" ? parsed.stateValue : "",
     step: clampStep(parsed.step),
     username: typeof parsed.username === "string" ? parsed.username : "",

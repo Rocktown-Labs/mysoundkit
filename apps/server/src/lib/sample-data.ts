@@ -1,4 +1,11 @@
-import { PREMIUM_INCLUDED_SEATS } from "@soundkit/auth/plan-limits";
+import {
+  CREATOR_ALLOCATION_CAP_CENTS,
+  CREATOR_ALLOCATION_FLOOR_CENTS,
+  CREATOR_SHARE_BASIS_POINTS,
+  PREMIUM_INCLUDED_SEATS,
+  PREMIUM_MONTHLY_PRICE_CENTS,
+  PREMIUM_PLAN_CODE,
+} from "@soundkit/auth/plan-limits";
 
 export const sampleUser = {
   accountType: "artist" as const,
@@ -28,20 +35,24 @@ export const samplePlans = [
     name: "Artist Free",
   },
   {
-    annualPriceCents: 18_000,
-    audience: "artist" as const,
-    code: "soundkit_premium_artist",
+    annualPriceCents: null,
+    audience: "all" as const,
+    code: PREMIUM_PLAN_CODE,
     entitlements: {
       can_create_live_battles: true,
       can_host_live_streams: true,
       can_operate_paid_community: true,
       can_receive_payouts: true,
       can_sell_products: true,
+      can_view_live_battles: true,
+      can_vote_live_battles: true,
+      can_watch_creator_streams: true,
+      can_watch_vod: true,
       is_premium: true,
     },
     maxSeats: PREMIUM_INCLUDED_SEATS,
-    monthlyPriceCents: 2299,
-    name: "SoundKit Premium Artist",
+    monthlyPriceCents: PREMIUM_MONTHLY_PRICE_CENTS,
+    name: "SoundKit Premium",
   },
   {
     annualPriceCents: null,
@@ -52,22 +63,18 @@ export const samplePlans = [
     monthlyPriceCents: 0,
     name: "Fan Free",
   },
-  {
-    annualPriceCents: 18_000,
-    audience: "fan" as const,
-    code: "soundkit_premium_fan",
-    entitlements: {
-      can_view_live_battles: true,
-      can_vote_live_battles: true,
-      can_watch_creator_streams: true,
-      can_watch_vod: true,
-      is_premium: true,
-    },
-    maxSeats: PREMIUM_INCLUDED_SEATS,
-    monthlyPriceCents: 2299,
-    name: "SoundKit Premium Fan",
-  },
 ];
+
+export const sampleRewardConfiguration = {
+  creatorAllocationCapCents: CREATOR_ALLOCATION_CAP_CENTS,
+  creatorAllocationFloorCents: CREATOR_ALLOCATION_FLOOR_CENTS,
+  creatorShareBasisPoints: CREATOR_SHARE_BASIS_POINTS,
+  currency: "USD",
+  deduplicationWindowHours: 24,
+  playbackThresholdPercent: 30,
+  playbackThresholdSeconds: 30,
+  version: 1,
+};
 
 export const sampleArtists = [
   {

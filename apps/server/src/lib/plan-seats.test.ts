@@ -8,11 +8,15 @@ import {
 
 describe("plan seat limits", () => {
   it("treats Premium as a five-seat included plan", () => {
+    expect(maxIncludedSeatsForPlan("soundkit_premium")).toBe(5);
     expect(maxIncludedSeatsForPlan("soundkit_premium_artist")).toBe(5);
     expect(maxIncludedSeatsForPlan("soundkit_premium_fan")).toBe(5);
   });
 
   it("keeps included Premium seats out of Stripe checkout quantity", () => {
+    expect(
+      billableSeatsForCheckout({ planCode: "soundkit_premium", seats: 3 })
+    ).toBeUndefined();
     expect(
       billableSeatsForCheckout({
         planCode: "soundkit_premium_artist",

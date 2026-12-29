@@ -51,7 +51,11 @@ const defaultRewardConfig = {
     "songwriter",
   ] as const,
   activeSubscriptionStatuses = ["active", "trialing"] as const,
-  artistPremiumPlanCodes = ["soundkit_premium_artist", "artist_team"];
+  artistPremiumPlanCodes = [
+    "soundkit_premium",
+    "soundkit_premium_artist",
+    "artist_team",
+  ];
 
 export interface PlaybackEntitlementSnapshot {
   activePlanCode: string | null;
@@ -694,7 +698,7 @@ export const recordLiveSessionTrackPlayback = async ({
       db,
       input: {
         entitlementSnapshot: {
-          activePlanCode: "soundkit_premium_artist",
+          activePlanCode: "soundkit_premium",
           isPremium: true,
           status: "active",
         },

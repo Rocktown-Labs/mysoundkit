@@ -169,3 +169,41 @@ test("database check uses a read-only transaction and rolls back even on failure
   );
   assert.equal(failed.at(-1), "ROLLBACK");
 });
+test("accepts reviewed additive nullable columns with a null default", () => {
+  const addition = {
+      column: "billed_amount_cents",
+      default: null,
+      required: false,
+      table: "subscription",
+      type: "integer",
+    },
+    expanded = {
+      ...valid,
+      baseline: { ...baseline, approvedAdditiveColumns: [addition] },
+      columns: [...columns, { ...addition, column_default: null }],
+    };
+  assert.deepEqual(contractFindings(expanded), []);
+  assert.deepEqual(
+    contractFindings({ ...expanded, requireApprovedAdditions: true }),
+    []
+  );
+  assert.ok(
+    contractFindings({
+      ...expanded,
+      columns: expanded.columns.map((column) =>
+        column.column === "billed_amount_cents"
+          ? { ...column, column_default: "0" }
+          : column
+      ),
+    }).includes("database_column_contract_mismatch")
+  );
+  assert.ok(
+    contractFindings({
+      ...valid,
+      baseline: {
+        ...baseline,
+        approvedAdditiveColumns: [{ ...addition, default: 0 }],
+      },
+    }).includes("database_column_contract_mismatch")
+  );
+});

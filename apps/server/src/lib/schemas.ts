@@ -258,7 +258,7 @@ export const battleBotActionBodySchema = z.object({
 
 export const adminPaymentPlanSchema = z.object({
   annualPriceCents: z.number().int().nullable(),
-  audience: z.enum(["artist", "fan"]),
+  audience: z.enum(["all", "artist", "fan"]),
   code: z.string(),
   envAnnualKey: z.string().nullable(),
   envAnnualPriceId: z.string().nullable(),
@@ -538,7 +538,7 @@ export const profileUpdateBodySchema = z.object({
 
 export const planSchema = z.object({
   annualPriceCents: z.number().int().nullable(),
-  audience: z.enum(["artist", "fan"]),
+  audience: z.enum(["all", "artist", "fan"]),
   code: z.string(),
   entitlements: z.record(
     z.string(),
@@ -2014,7 +2014,11 @@ export const onboardingArtistBodySchema = z
     rightsAttestationVersion: z.string().max(40).optional(),
     rightsAttested: z.boolean().default(false),
     roles: artistRoleSchema.array().min(1).default(["musician"]),
-    selectedPlanCode: z.enum(["artist_free", "soundkit_premium_artist"]),
+    selectedPlanCode: z
+      .enum(["artist_free", "soundkit_premium", "soundkit_premium_artist"])
+      .transform((code) =>
+        code === "soundkit_premium_artist" ? "soundkit_premium" : code
+      ),
     songwriterLegalName: z.string().optional(),
     spotifyUrl: z.string().optional(),
     state: z.string().min(1),
@@ -2048,7 +2052,11 @@ export const onboardingFanBodySchema = z.object({
   mediaLayout: z.enum(["cards", "list"]).default("cards"),
   referrerUsername: z.string().trim().toLowerCase().min(3).max(80).optional(),
   returnPath: z.string().trim().max(500).optional(),
-  selectedPlanCode: z.enum(["fan_free", "soundkit_premium_fan"]),
+  selectedPlanCode: z
+    .enum(["fan_free", "soundkit_premium", "soundkit_premium_fan"])
+    .transform((code) =>
+      code === "soundkit_premium_fan" ? "soundkit_premium" : code
+    ),
   state: z.string().min(1),
   username: usernameSchema,
 });

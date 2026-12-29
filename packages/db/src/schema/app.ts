@@ -453,6 +453,7 @@ export const accountingPeriodStatusEnum = pgEnum("accounting_period_status", [
   "payable",
   "paid",
   "reopened",
+  "closed",
   "voided",
 ]);
 export const subscriptionRewardAllocationStatusEnum = pgEnum(
@@ -2946,8 +2947,17 @@ export const rewardConfigurationVersions = pgTable(
     createdByUserId: text("created_by_user_id").references(() => user.id, {
       onDelete: "set null",
     }),
+    creatorAllocationCapCents: integer("creator_allocation_cap_cents")
+      .default(500)
+      .notNull(),
     creatorAllocationCents: integer("creator_allocation_cents")
       .default(500)
+      .notNull(),
+    creatorAllocationFloorCents: integer("creator_allocation_floor_cents")
+      .default(250)
+      .notNull(),
+    creatorShareBasisPoints: integer("creator_share_basis_points")
+      .default(2000)
       .notNull(),
     currency: text("currency").default("USD").notNull(),
     deduplicationWindowHours: integer("deduplication_window_hours")

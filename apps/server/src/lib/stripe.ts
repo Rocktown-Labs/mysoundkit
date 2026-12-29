@@ -1,3 +1,4 @@
+/* oxlint-disable one-var, sort-vars */
 import { env } from "@soundkit/env/server";
 
 const getEnvValue = (key: string) =>
@@ -216,27 +217,78 @@ export const createStripeRecurringPrice = ({
   code,
   currency = "usd",
   interval,
+  lookupKey,
   productId,
+  transferLookupKey = true,
 }: {
   amountCents: number;
   code: string;
   currency?: string;
   interval: "month" | "year";
+  lookupKey?: string | null;
   productId: string;
+  transferLookupKey?: boolean;
 }) => {
   const params = new URLSearchParams();
   appendValue(params, "currency", currency);
-  appendValue(params, "lookup_key", `${code}_${interval}`);
+  appendValue(params, "lookup_key", lookupKey ?? `${code}_${interval}`);
   appendValue(params, "metadata[soundkit_interval]", interval);
   appendValue(params, "metadata[soundkit_plan_code]", code);
   appendValue(params, "product", productId);
   appendValue(params, "recurring[interval]", interval);
-  appendValue(params, "transfer_lookup_key", true);
+  appendValue(params, "transfer_lookup_key", transferLookupKey);
   appendValue(params, "unit_amount", amountCents);
 
   return stripeRequest<StripePriceSummary>({
     params,
     path: "/prices",
+  });
+};
+
+export interface StripeSubscriptionItemSummary {
+  id: string;
+  price: {
+    id: string;
+    recurring?: { interval?: string } | null;
+    unit_amount?: number | null;
+  };
+  quantity?: number | null;
+}
+
+export interface StripeSubscriptionSummary {
+  id: string;
+  items: { data: StripeSubscriptionItemSummary[] };
+  status: string;
+}
+
+export const retrieveStripeSubscription = (subscriptionId: string) =>
+  stripeRequest<StripeSubscriptionSummary>({
+    method: "GET",
+    path: `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+  });
+
+export const updateStripeSubscriptionPrice = ({
+  idempotencyKey,
+  priceId,
+  prorationBehavior,
+  subscriptionId,
+  subscriptionItemId,
+}: {
+  idempotencyKey?: string;
+  priceId: string;
+  prorationBehavior: "always_invoice" | "create_prorations" | "none";
+  subscriptionId: string;
+  subscriptionItemId: string;
+}) => {
+  const params = new URLSearchParams();
+  appendValue(params, "items[0][id]", subscriptionItemId);
+  appendValue(params, "items[0][price]", priceId);
+  appendValue(params, "proration_behavior", prorationBehavior);
+
+  return stripeRequest<StripeSubscriptionSummary>({
+    idempotencyKey,
+    params,
+    path: `/subscriptions/${encodeURIComponent(subscriptionId)}`,
   });
 };
 

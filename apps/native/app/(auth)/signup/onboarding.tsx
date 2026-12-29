@@ -33,11 +33,7 @@ const ARTIST_TOTAL_STEPS = 8,
   USERNAME_PATTERN = /^[a-z0-9_]{3,32}$/u;
 
 type ArtistRole = "musician" | "producer";
-type PlanCode =
-  | "artist_free"
-  | "fan_free"
-  | "soundkit_premium_artist"
-  | "soundkit_premium_fan";
+type PlanCode = "artist_free" | "fan_free" | "soundkit_premium";
 
 interface OnboardingResponse {
   checkoutUrl: null | string;
@@ -821,9 +817,10 @@ export default function OnboardingScreen() {
                         value: "artist_free" as PlanCode,
                       },
                       {
-                        description: "Premium tools, insights, and reach.",
-                        label: "Premium Artist",
-                        value: "soundkit_premium_artist" as PlanCode,
+                        description:
+                          "Creator tools, live battles, and a 5-seat workspace.",
+                        label: "SoundKit Premium",
+                        value: "soundkit_premium" as PlanCode,
                       },
                     ]
                   : [
@@ -833,9 +830,10 @@ export default function OnboardingScreen() {
                         value: "fan_free" as PlanCode,
                       },
                       {
-                        description: "Premium listening with no ads.",
-                        label: "Premium Fan",
-                        value: "soundkit_premium_fan" as PlanCode,
+                        description:
+                          "Premium listening, live access, and a 5-seat workspace.",
+                        label: "SoundKit Premium",
+                        value: "soundkit_premium" as PlanCode,
                       },
                     ]
                 ).map((plan) => {

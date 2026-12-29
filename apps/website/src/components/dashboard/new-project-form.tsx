@@ -2273,7 +2273,7 @@ export function NewProjectForm({
                         <div className="rounded-lg border border-primary/20 bg-primary/5 p-3.5 space-y-2">
                           <div className="flex items-center gap-2 text-xs font-bold text-primary">
                             <Sparkles className="size-3.5" />
-                            <span>SoundKit Premium Artist Feature</span>
+                            <span>SoundKit Premium Feature</span>
                           </div>
                           <p className="text-xs text-muted-foreground leading-relaxed">
                             Physical print-on-demand fulfillment is reserved for
