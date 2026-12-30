@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 
+import { toJsonLd } from "@/lib/json-ld";
 import {
   absoluteSiteUrl,
   createShareMeta,
@@ -33,7 +34,7 @@ export const Route = createFileRoute("/_explore/projects/$id")({
       scripts: project
         ? [
             {
-              children: JSON.stringify({
+              children: toJsonLd({
                 "@context": "https://schema.org",
                 "@type": "MusicAlbum",
                 byArtist: {

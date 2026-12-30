@@ -86,6 +86,7 @@ import {
   completeBattleShareReferral,
   rememberBattleShareReferral,
 } from "@/lib/battle-share";
+import { toJsonLd } from "@/lib/json-ld";
 import type { LiveBattleRound, LiveRoomArtist } from "@/lib/live-room";
 import { useLiveRoom } from "@/lib/live-room";
 import {
@@ -143,7 +144,7 @@ export const Route = createFileRoute("/_explore/live/battles/$id")({
       scripts: battle
         ? [
             {
-              children: JSON.stringify({
+              children: toJsonLd({
                 "@context": "https://schema.org",
                 "@type": "BroadcastEvent",
                 description,
@@ -701,13 +702,11 @@ function BattleDeviceSetup({
   }, [refreshDevices]);
 
   const saveSetup = () => {
-    if (
-      !(
-        mediaStatus === "ready" &&
-        selectedVideoDeviceId &&
-        selectedAudioDeviceId
-      )
-    ) {
+    if (!(
+      mediaStatus === "ready" &&
+      selectedVideoDeviceId &&
+      selectedAudioDeviceId
+    )) {
       return;
     }
 
