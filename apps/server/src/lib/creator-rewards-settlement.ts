@@ -337,12 +337,33 @@ const settleAllocations = async ({
     }
 
     if (freshRows.length > 0) {
-      const inserted = await db
-        .insert(subscriptionRewardAllocations)
-        .values(freshRows)
-        .onConflictDoNothing()
-        .returning({ id: subscriptionRewardAllocations.id });
-      allocationsCreated += inserted.length;
+      const freshSubscriptionIds = freshRows
+          .map((row) => row.subscriptionId)
+          .filter((id): id is string => id != null),
+        existingSubscriptionRows =
+          freshSubscriptionIds.length > 0
+            ? await db
+                .select({ id: subscription.id })
+                .from(subscription)
+                .where(inArray(subscription.id, freshSubscriptionIds))
+            : [],
+        existingSubscriptionIds = new Set(
+          existingSubscriptionRows.map((row) => row.id)
+        ),
+        safeRows = freshRows.filter(
+          (row) =>
+            row.subscriptionId == null ||
+            existingSubscriptionIds.has(row.subscriptionId)
+        );
+
+      if (safeRows.length > 0) {
+        const inserted = await db
+          .insert(subscriptionRewardAllocations)
+          .values(safeRows)
+          .onConflictDoNothing()
+          .returning({ id: subscriptionRewardAllocations.id });
+        allocationsCreated += inserted.length;
+      }
     }
 
     cursor = batch.at(-1)?.subId ?? null;
