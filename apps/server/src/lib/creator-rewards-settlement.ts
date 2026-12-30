@@ -40,8 +40,8 @@ import {
   resolveSubscriptionBilledAmountCents,
 } from "@/lib/premium-pricing";
 import { isSellerEnabled } from "@/lib/seller";
-import { scheduleDuePayoutRuns } from "@/workflows/payout-run";
 import { logInfo, logWarn } from "@/middleware/structured-logging";
+import { scheduleDuePayoutRuns } from "@/workflows/payout-run";
 
 type SoundKitDb = ReturnType<typeof createDb>;
 
@@ -177,8 +177,7 @@ const getActiveRewardConfig = async (
         creatorAllocationCapCents:
           config.creatorAllocationCapCents ?? CREATOR_ALLOCATION_CAP_CENTS,
         creatorAllocationFloorCents:
-          config.creatorAllocationFloorCents ??
-          CREATOR_ALLOCATION_FLOOR_CENTS,
+          config.creatorAllocationFloorCents ?? CREATOR_ALLOCATION_FLOOR_CENTS,
         creatorShareBasisPoints:
           config.creatorShareBasisPoints ?? CREATOR_SHARE_BASIS_POINTS,
         id: config.id,
@@ -207,7 +206,8 @@ const settleAllocations = async ({
   const activePriceVersion = await getActivePremiumPriceVersion(
       period.endsAt < now ? period.endsAt : now
     ),
-    activePremiumPriceVersionCents = activePriceVersion?.unitAmountCents ?? null;
+    activePremiumPriceVersionCents =
+      activePriceVersion?.unitAmountCents ?? null;
   let allocationsCreated = 0,
     allocationsUpdated = 0,
     cursor: null | string = null;
@@ -281,14 +281,15 @@ const settleAllocations = async ({
         continue;
       }
 
-      const grossSubscriptionAmountCents =
-          resolveSubscriptionBilledAmountCents({
+      const grossSubscriptionAmountCents = resolveSubscriptionBilledAmountCents(
+          {
             activePremiumPriceVersionCents,
             billedAmountCents: row.billedAmountCents,
             planCatalogMonthlyPriceCents: row.planCatalogMonthlyPriceCents,
             planCode: row.plan,
             priceVersionUnitAmountCents: row.priceVersionUnitAmountCents,
-          }),
+          }
+        ),
         creatorAllocationCents = calculateCreatorAllocationCents({
           billedAmountCents: grossSubscriptionAmountCents,
           creatorAllocationCapCents: config.creatorAllocationCapCents,
@@ -339,7 +340,7 @@ const settleAllocations = async ({
     if (freshRows.length > 0) {
       const freshSubscriptionIds = freshRows
           .map((row) => row.subscriptionId)
-          .filter((id): id is string => id != null),
+          .filter((id): id is string => typeof id === "string"),
         existingSubscriptionRows =
           freshSubscriptionIds.length > 0
             ? await db
@@ -350,11 +351,13 @@ const settleAllocations = async ({
         existingSubscriptionIds = new Set(
           existingSubscriptionRows.map((row) => row.id)
         ),
-        safeRows = freshRows.filter(
-          (row) =>
-            row.subscriptionId == null ||
-            existingSubscriptionIds.has(row.subscriptionId)
-        );
+        safeRows = freshRows.filter((row) => {
+          const { subscriptionId } = row;
+          return (
+            typeof subscriptionId !== "string" ||
+            existingSubscriptionIds.has(subscriptionId)
+          );
+        });
 
       if (safeRows.length > 0) {
         const inserted = await db
@@ -661,21 +664,21 @@ const closeDuePeriods = async ({
   now: Date;
 }) => {
   const duePeriods = await db
-      .select({
-        endsAt: accountingPeriods.endsAt,
-        id: accountingPeriods.id,
-        startsAt: accountingPeriods.startsAt,
-        status: accountingPeriods.status,
-      })
-      .from(accountingPeriods)
-      .where(
-        and(
-          eq(accountingPeriods.periodType, "monthly"),
-          eq(accountingPeriods.status, "open"),
-          lte(accountingPeriods.endsAt, now)
-        )
+    .select({
+      endsAt: accountingPeriods.endsAt,
+      id: accountingPeriods.id,
+      startsAt: accountingPeriods.startsAt,
+      status: accountingPeriods.status,
+    })
+    .from(accountingPeriods)
+    .where(
+      and(
+        eq(accountingPeriods.periodType, "monthly"),
+        eq(accountingPeriods.status, "open"),
+        lte(accountingPeriods.endsAt, now)
       )
-      .orderBy(asc(accountingPeriods.endsAt));
+    )
+    .orderBy(asc(accountingPeriods.endsAt));
   let allocationsCreated = 0,
     allocationsUpdated = 0,
     closedPeriods = 0,
@@ -793,10 +796,8 @@ export const runCreatorRewardsSettlement = async ({
     payoutResult = await scheduleDuePayoutRuns({ workflow: payoutWorkflow });
 
   return {
-    allocationsCreated:
-      current.allocationsCreated + closed.allocationsCreated,
-    allocationsUpdated:
-      current.allocationsUpdated + closed.allocationsUpdated,
+    allocationsCreated: current.allocationsCreated + closed.allocationsCreated,
+    allocationsUpdated: current.allocationsUpdated + closed.allocationsUpdated,
     closedPeriods: closed.closedPeriods,
     earningsRows: current.earningsRows + closed.earningsRows,
     emailsSent: current.emailsSent + closed.emailsSent,
