@@ -11,7 +11,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { notifyPayoutFailedEmail } from "@/lib/email-events";
 import { executeSellerTransfer } from "@/lib/stripe";
 
-interface PayoutRunPayload { periodId: string }
+export interface PayoutRunPayload { periodId: string }
 
 const PAYOUT_MINIMUM_CENTS = 2500,
   RESERVE_DAYS = 30,

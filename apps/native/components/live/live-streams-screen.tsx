@@ -995,7 +995,7 @@ export function LiveStreamsScreen() {
                   !canHostStream && !entitlementsQuery.isLoading ? (
                     <InfoBanner
                       icon="lock-closed-outline"
-                      message="Hosting live streams needs a Premium Artist plan."
+                      message="Hosting live streams needs a SoundKit Premium plan."
                       theme={theme}
                     />
                   ) : null

@@ -1,98 +1,53 @@
-import { createDb, isDatabaseConfigured } from "@soundkit/db";
-import { planCatalog } from "@soundkit/db/schema/plans";
 import { env } from "@soundkit/env/server";
-import { inArray } from "drizzle-orm";
 
-import { LEGACY_TEAM_PLAN_SEATS, PREMIUM_INCLUDED_SEATS } from "./plan-limits";
+import {
+  LEGACY_PREMIUM_PLAN_CODES,
+  PREMIUM_PLAN_CODE,
+} from "./plan-limits";
+import {
+  getActivePremiumPriceVersion,
+  loadCheckoutPremiumPriceId,
+} from "./premium-pricing";
 
 const getEnvValue = (key: string) =>
-    (env as unknown as Record<string, string | undefined>)[key]?.trim() ?? "",
-  // Sandbox IDs written by a dev-mode catalog sync are never valid checkout
-  // prices, so they never satisfy the plan filter below.
-  usablePriceId = (priceId: string | null | undefined) =>
-    priceId && !priceId.startsWith("price_dev_") ? priceId : "",
-  PREMIUM_PLAN_CODES = [
-    "soundkit_premium_artist",
-    "soundkit_premium_fan",
-  ] as const,
-  loadCatalogPriceIds = async (codes: readonly string[]) => {
-    if (!isDatabaseConfigured()) {
-      return [];
-    }
+  (env as unknown as Record<string, string | undefined>)[key]?.trim() ?? "";
 
-    try {
-      const db = createDb(),
-        rows = await db
-          .select({
-            annual: planCatalog.stripeAnnualPriceId,
-            code: planCatalog.code,
-            monthly: planCatalog.stripeMonthlyPriceId,
-          })
-          .from(planCatalog)
-          .where(inArray(planCatalog.code, [...codes]));
-
-      return rows.map((row) => ({
-        annual: usablePriceId(row.annual),
-        code: row.code,
-        monthly: usablePriceId(row.monthly),
-      }));
-    } catch {
-      return [];
-    }
-  };
-
+/**
+ * Checkout exposes one Premium plan for both fans and artists. Only the
+ * currently effective price version (or the production env fallback before a
+ * version row is seeded) is returned; legacy split, Team, family, founding,
+ * and annual offers are intentionally omitted.
+ */
 export const createStripePlans = async () => {
-  const envPriceIds = {
-      soundkit_premium_artist: {
-        annual: getEnvValue("STRIPE_SOUNDKIT_PREMIUM_ARTIST_ANNUAL_PRICE_ID"),
-        monthly: getEnvValue("STRIPE_SOUNDKIT_PREMIUM_ARTIST_MONTHLY_PRICE_ID"),
-      },
-      soundkit_premium_fan: {
-        annual: getEnvValue("STRIPE_SOUNDKIT_PREMIUM_FAN_ANNUAL_PRICE_ID"),
-        monthly: getEnvValue("STRIPE_SOUNDKIT_PREMIUM_FAN_MONTHLY_PRICE_ID"),
-      },
-    },
-    envComplete = PREMIUM_PLAN_CODES.every(
-      (code) =>
-        Boolean(envPriceIds[code].monthly) && Boolean(envPriceIds[code].annual)
-    ),
-    catalogRows = envComplete
-      ? []
-      : await loadCatalogPriceIds(PREMIUM_PLAN_CODES),
-    byCode = new Map(catalogRows.map((row) => [row.code, row])),
-    premiumPlan = (code: (typeof PREMIUM_PLAN_CODES)[number]) => {
-      const catalog = byCode.get(code),
-        isArtist = code === "soundkit_premium_artist";
-
-      return {
-        annualDiscountPriceId:
-          (envPriceIds[code].annual || catalog?.annual) ?? "",
-        group: isArtist ? "artist" : "fan",
-        limits: isArtist
-          ? { communities: 1, members: PREMIUM_INCLUDED_SEATS }
-          : {
-              familyMembers: PREMIUM_INCLUDED_SEATS,
-              members: PREMIUM_INCLUDED_SEATS,
-            },
-        name: code,
-        priceId: (envPriceIds[code].monthly || catalog?.monthly) ?? "",
-      };
-    };
+  const priceId = await loadCheckoutPremiumPriceId();
+  if (!priceId) {
+    return [];
+  }
 
   return [
-    premiumPlan("soundkit_premium_artist"),
     {
-      group: "artist",
-      limits: { communities: 1, members: LEGACY_TEAM_PLAN_SEATS },
-      name: "artist_team",
-      priceId: getEnvValue("STRIPE_ARTIST_TEAM_MONTHLY_PRICE_ID"),
+      group: "premium",
+      limits: { communities: 1, members: 5 },
+      name: PREMIUM_PLAN_CODE,
+      priceId,
     },
-    premiumPlan("soundkit_premium_fan"),
-    {
-      group: "fan",
-      limits: { familyMembers: LEGACY_TEAM_PLAN_SEATS },
-      name: "fan_family",
-      priceId: getEnvValue("STRIPE_FAN_FAMILY_MONTHLY_PRICE_ID"),
-    },
-  ].filter((plan) => plan.priceId);
+  ];
 };
+
+/** Used by tests and diagnostics without exposing legacy checkout plans. */
+export const getKnownLegacyPremiumPlanCodes = () => [
+  ...LEGACY_PREMIUM_PLAN_CODES,
+];
+
+export const hasConfiguredPremiumPrice = async () =>
+  Boolean(await loadCheckoutPremiumPriceId());
+
+export const getCurrentPremiumPriceVersion = getActivePremiumPriceVersion;
+
+export const premiumPriceEnvKey = "STRIPE_SOUNDKIT_PREMIUM_MONTHLY_PRICE_ID";
+
+export const configuredPremiumEnvPriceId = () =>
+  getEnvValue(premiumPriceEnvKey);
+
+/** @deprecated The single plan is not annual. Kept for type compatibility. */
+export const premiumAnnualPriceId = "";

@@ -288,8 +288,8 @@ function PremiumStatusCard({
       </h3>
       <p className="mb-4 text-sm leading-relaxed text-muted-foreground">
         {isPremium
-          ? `${activePlanLabel} is active on this account. Your premium artist tools are available across live, video, and release workflows.`
-          : "Verified music videos get more engagement from the global SoundKit community. Upgrade when you are ready to unlock premium artist workflows."}
+          ? `${activePlanLabel} is active on this account. Your SoundKit Premium tools are available across live, video, and release workflows.`
+          : "Verified music videos get more engagement from the global SoundKit community. Upgrade when you are ready to unlock SoundKit Premium workflows."}
       </p>
       <Button
         asChild

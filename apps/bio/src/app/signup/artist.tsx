@@ -113,7 +113,7 @@ function ArtistSignupPage() {
 
   // Step 7: Plan Selection
   const [selectedPlanCode, setSelectedPlanCode] = useState<
-    "artist_free" | "soundkit_premium_artist"
+    "artist_free" | "soundkit_premium"
   >("artist_free");
 
   // Submission state
@@ -1023,23 +1023,23 @@ function ArtistSignupPage() {
                 {/* Premium Plan */}
                 <button
                   className={`flex flex-col text-left rounded-3xl border p-5 transition-all ${
-                    selectedPlanCode === "soundkit_premium_artist"
+                    selectedPlanCode === "soundkit_premium"
                       ? "border-primary bg-primary/10 shadow-lg"
                       : "border-border/60 bg-background/60 hover:border-border"
                   }`}
-                  onClick={() => setSelectedPlanCode("soundkit_premium_artist")}
+                  onClick={() => setSelectedPlanCode("soundkit_premium")}
                   type="button"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-primary">
-                      Premium Artist
+                      SoundKit Premium
                     </span>
-                    {selectedPlanCode === "soundkit_premium_artist" ? (
+                    {selectedPlanCode === "soundkit_premium" ? (
                       <CheckCircle2 className="size-4 text-primary" />
                     ) : null}
                   </div>
                   <div className="mt-2 text-2xl font-black text-foreground">
-                    $15{" "}
+                    $14.99{" "}
                     <span className="text-xs font-normal text-muted-foreground">
                       /month
                     </span>

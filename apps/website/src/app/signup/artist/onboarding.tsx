@@ -42,7 +42,10 @@ import {
   ARTIST_ONBOARDING_DRAFT_KEY,
   parseArtistOnboardingDraft,
 } from "@/lib/onboarding-flow";
-import { fallbackBillingPlans } from "@/lib/pricing-flow";
+import {
+  fallbackBillingPlans,
+  normalizeSelectedPlanCode,
+} from "@/lib/pricing-flow";
 import { useBillingPlansQuery, useGenresQuery } from "@/lib/soundkit-api-hooks";
 import { requireSignupOnboardingUser } from "@/lib/soundkit.functions";
 
@@ -97,9 +100,7 @@ function ArtistOnboardingPage() {
     [proAffiliation, setProAffiliation] = useState(""),
     [proMemberId, setProMemberId] = useState(""),
     [mediaLayout, setMediaLayout] = useState<"cards" | "list">("cards"),
-    [selectedPlanCode, setSelectedPlanCode] = useState(
-      "soundkit_premium_artist"
-    ),
+    [selectedPlanCode, setSelectedPlanCode] = useState("soundkit_premium"),
     [rightsAttested, setRightsAttested] = useState(false),
     [errorMessage, setErrorMessage] = useState<string | null>(null),
     [finalizationStatus, setFinalizationStatus] = useState<
@@ -115,11 +116,14 @@ function ArtistOnboardingPage() {
     plans = useMemo(() => {
       const available =
         plansQuery.data?.filter((plan) =>
-          ["artist_free", "soundkit_premium_artist"].includes(plan.code)
+          ["artist_free", "soundkit_premium"].includes(plan.code)
         ) ?? [];
       return available.length > 0
         ? available
-        : fallbackBillingPlans.filter((plan) => plan.audience === "artist");
+        : fallbackBillingPlans.filter(
+            (plan) =>
+              plan.code === "soundkit_premium" || plan.audience === "artist"
+          );
     }, [plansQuery.data]),
     persistProgress = async (
       nextStep: number,
@@ -410,7 +414,12 @@ function ArtistOnboardingPage() {
           );
         }
         if (state?.selectedPlanCode) {
-          setSelectedPlanCode(state.selectedPlanCode);
+          setSelectedPlanCode(
+            normalizeSelectedPlanCode({
+              accountType: "artist",
+              planCode: state.selectedPlanCode,
+            })
+          );
         }
       } catch {
         // Transient network failures restore like a fresh start; the
@@ -434,7 +443,8 @@ function ArtistOnboardingPage() {
         country,
         primaryGenre,
         roles,
-        selectedPlanCode,
+        selectedPlanCode:
+          selectedPlanCode === "artist_free" ? "artist_free" : "soundkit_premium",
         stateValue,
         step,
         username,

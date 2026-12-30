@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 const EMPTY_FEATURES: string[] = [];
 
 export interface BillingPlanOption {
-  audience: "artist" | "fan";
+  audience: "all" | "artist" | "fan";
   code: string;
   entitlements: Record<string, boolean | number | string>;
   maxSeats: number | null;
@@ -28,7 +28,8 @@ export function PlanSelectionCard({
   selected: boolean;
   showRecommendedBadge?: boolean;
 }) {
-  const isPremium = plan.code.startsWith("soundkit_premium_");
+  const isPremium =
+    plan.code === "soundkit_premium" || plan.code.startsWith("soundkit_premium_");
   return (
     <div
       aria-checked={selected}

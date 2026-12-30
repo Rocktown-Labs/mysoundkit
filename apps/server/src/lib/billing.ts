@@ -1,13 +1,32 @@
 import { createAuth } from "@soundkit/auth";
+import {
+  PREMIUM_INCLUDED_SEATS,
+  PREMIUM_MONTHLY_PRICE_CENTS,
+  PREMIUM_PLAN_CODE,
+} from "@soundkit/auth/plan-limits";
 import { createDb, isDatabaseConfigured } from "@soundkit/db";
 import { planCatalog } from "@soundkit/db/schema/plans";
 import { eq } from "drizzle-orm";
 
 import { CONFIGURED_PAID_PLAN_CODES, FREE_PLAN_CODES } from "@/lib/plan-codes";
+import { billableSeatsForCheckout } from "@/lib/plan-seats";
+
+export const PREMIUM_PLAN_ENTITLEMENTS = {
+  canCreateLiveBattles: true,
+  canHostLiveStreams: true,
+  canOperatePaidCommunity: true,
+  canReceivePayouts: true,
+  canSellProducts: true,
+  canViewLiveBattles: true,
+  canVoteLiveBattles: true,
+  canWatchCreatorStreams: true,
+  canWatchVod: true,
+  isPremium: true,
+} as const;
 
 const FALLBACK_PLANS = [
   {
-    annualPriceCents: 0,
+    annualPriceCents: null,
     audience: "artist" as const,
     code: "artist_free",
     entitlements: {},
@@ -19,19 +38,19 @@ const FALLBACK_PLANS = [
     stripeMonthlyPriceId: null,
   },
   {
-    annualPriceCents: 18_000,
-    audience: "artist" as const,
-    code: "soundkit_premium_artist",
-    entitlements: { canCreateLiveBattles: true, canHostLiveStreams: true },
+    annualPriceCents: null,
+    audience: "all" as const,
+    code: PREMIUM_PLAN_CODE,
+    entitlements: PREMIUM_PLAN_ENTITLEMENTS,
     isActive: true,
-    maxSeats: 5,
-    monthlyPriceCents: 2299,
-    name: "SoundKit Premium Artist",
+    maxSeats: PREMIUM_INCLUDED_SEATS,
+    monthlyPriceCents: PREMIUM_MONTHLY_PRICE_CENTS,
+    name: "SoundKit Premium",
     stripeAnnualPriceId: null,
     stripeMonthlyPriceId: null,
   },
   {
-    annualPriceCents: 0,
+    annualPriceCents: null,
     audience: "fan" as const,
     code: "fan_free",
     entitlements: {},
@@ -42,24 +61,7 @@ const FALLBACK_PLANS = [
     stripeAnnualPriceId: null,
     stripeMonthlyPriceId: null,
   },
-  {
-    annualPriceCents: 18_000,
-    audience: "fan" as const,
-    code: "soundkit_premium_fan",
-    entitlements: {
-      accessExclusiveLiveBattles: true,
-      listeningPartiesUnlimited: true,
-      voteInBattleRounds: true,
-    },
-    isActive: true,
-    maxSeats: 5,
-    monthlyPriceCents: 2299,
-    name: "SoundKit Premium Fan",
-    stripeAnnualPriceId: null,
-    stripeMonthlyPriceId: null,
-  },
 ] as const;
-import { billableSeatsForCheckout } from "@/lib/plan-seats";
 
 export const isFreePlan = (planCode: string) => FREE_PLAN_CODES.has(planCode);
 

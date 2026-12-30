@@ -101,7 +101,7 @@ describe("signup onboarding flow", () => {
       locationQuery: "Little Rock, AR",
       primaryGenre: "Hip-Hop",
       roles: ["musician", "producer"],
-      selectedPlanCode: "soundkit_premium_artist",
+      selectedPlanCode: "soundkit_premium",
       stateValue: "AR",
       step: 3,
       username: "cam",
@@ -131,10 +131,29 @@ describe("signup onboarding flow", () => {
       locationQuery: "",
       primaryGenre: "",
       roles: ["musician"],
-      selectedPlanCode: "soundkit_premium_artist",
+      selectedPlanCode: "soundkit_premium",
       stateValue: "",
       step: 8,
       username: "cam",
     });
+  });
+
+  it("maps legacy split and unknown premium plan codes to the single Premium plan", () => {
+    for (const selectedPlanCode of [
+      "soundkit_premium_artist",
+      "soundkit_premium_fan",
+      "artist_pro",
+    ]) {
+      expect(
+        parseArtistOnboardingDraft(
+          JSON.stringify({ selectedPlanCode, step: 8 })
+        )?.selectedPlanCode
+      ).toBe("soundkit_premium");
+    }
+    expect(
+      parseArtistOnboardingDraft(
+        JSON.stringify({ selectedPlanCode: "artist_free", step: 8 })
+      )?.selectedPlanCode
+    ).toBe("artist_free");
   });
 });

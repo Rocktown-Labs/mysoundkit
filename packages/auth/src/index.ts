@@ -14,7 +14,9 @@ import { admin, bearer, organization } from "better-auth/plugins";
 import { and, eq } from "drizzle-orm";
 import { Stripe } from "stripe";
 
+import { isPremiumPlanCode } from "./plan-limits";
 import { createStripePlans } from "./plans";
+import { persistSubscriptionPremiumPrice } from "./premium-pricing";
 import { verifyTurnstileRequest } from "./turnstile";
 
 const getEnvValue = (key: string) =>
@@ -181,51 +183,48 @@ const getRecipientUsername = async (email: string) => {
   sendPremiumWelcomeEmail = ({
     email,
     name,
-    plan,
     subscriptionId,
   }: {
     email: string;
     name?: string | null;
     plan: string;
     subscriptionId: string;
-  }) => {
-    const isArtistPremium = plan === "soundkit_premium_artist";
-    return sendAuthNotificationEmail({
-      actionUrl: absoluteSiteUrl(
-        isArtistPremium ? "/dashboard/career/payments" : "/"
-      ),
-      body: isArtistPremium
-        ? "Your premium access is active. Set up artist payments with Stripe so fans can purchase your releases and send tips."
-        : "Your premium access is active. Head back to SoundKit to explore full listening, video, and live experiences.",
-      ctaLabel: isArtistPremium ? "Set up artist payments" : "Explore SoundKit",
+  }) =>
+    sendAuthNotificationEmail({
+      actionUrl: absoluteSiteUrl("/dashboard"),
+      body: "Your SoundKit Premium access is active for $14.99/month. Watch live battles and stream full releases as a fan, and upload music, sell releases, and get paid as an artist — all in one plan.",
+      ctaLabel: "Open SoundKit",
       email,
       eyebrow: "Premium active",
       footerNote:
         "You are receiving this because SoundKit Premium is active on your account.",
       heading: "Welcome to SoundKit Premium",
       idempotencyKey: `welcome-premium/${subscriptionId}`,
-      links: isArtistPremium
-        ? [
-            {
-              description:
-                "Complete Stripe verification so fans can purchase your music and send tips.",
-              href: absoluteSiteUrl("/dashboard/career/payments"),
-              label: "Set up artist payments",
-            },
-            {
-              description:
-                "Add audio, cover art, credits, and release details in one place.",
-              href: absoluteSiteUrl("/dashboard/tracks/new"),
-              label: "Upload a track",
-            },
-          ]
-        : [],
-      previewText: "Your SoundKit Premium access is active.",
+      links: [
+        {
+          description:
+            "Watch live battles and listen to full premieres and releases.",
+          href: absoluteSiteUrl("/dashboard"),
+          label: "Watch live battles",
+        },
+        {
+          description:
+            "Complete Stripe verification so fans can purchase your music and send tips.",
+          href: absoluteSiteUrl("/dashboard/career/payments"),
+          label: "Set up artist payments",
+        },
+        {
+          description:
+            "Add audio, cover art, credits, and release details in one place.",
+          href: absoluteSiteUrl("/dashboard/tracks/new"),
+          label: "Upload a track",
+        },
+      ],
+      previewText: "Your $14.99/month SoundKit Premium access is active.",
       recipientName: name ?? "there",
       subject: "Welcome to SoundKit Premium",
       tag: "welcome_premium",
-    });
-  },
+    }),
   sendPasswordResetEmail = async ({
     email,
     name,
@@ -291,9 +290,8 @@ const getRecipientUsername = async (email: string) => {
     });
   },
   isPremiumPlan = (plan: string | null | undefined) =>
-    Boolean(plan?.startsWith("soundkit_premium_")),
+    isPremiumPlanCode(plan),
   addPremiumNotification = async ({
-    plan,
     subscriptionId,
     userId,
   }: {
@@ -301,15 +299,13 @@ const getRecipientUsername = async (email: string) => {
     subscriptionId: string;
     userId: string;
   }) => {
-    const isArtistPremium = plan === "soundkit_premium_artist";
     await createDb()
       .insert(userNotifications)
       .values({
         id: `premium_active:${subscriptionId}:${userId}`,
-        link: isArtistPremium ? "/dashboard/career/payments" : "/",
-        message: isArtistPremium
-          ? "Welcome to SoundKit Premium. Set up Stripe payments to start earning."
-          : "Welcome to SoundKit Premium. Your Premium listening access is active.",
+        link: "/dashboard",
+        message:
+          "Welcome to SoundKit Premium ($14.99/month). Watch live battles, stream full releases, and use the artist tools to release music and get paid — all in one plan.",
         title: "Welcome to SoundKit Premium",
         type: "premium_active",
         userId,
@@ -596,6 +592,33 @@ export const createAuth = () => {
                       .slice(0, 8)}`,
                   },
                 }),
+                onSubscriptionComplete: async ({
+                  stripeSubscription,
+                  subscription: completedSubscription,
+                }) => {
+                  await persistSubscriptionPremiumPrice({
+                    stripeSubscription,
+                    subscriptionId: completedSubscription.id,
+                  });
+                },
+                onSubscriptionCreated: async ({
+                  stripeSubscription,
+                  subscription: createdSubscription,
+                }) => {
+                  await persistSubscriptionPremiumPrice({
+                    stripeSubscription,
+                    subscriptionId: createdSubscription.id,
+                  });
+                },
+                onSubscriptionUpdate: async ({
+                  stripeSubscription,
+                  subscription: updatedSubscription,
+                }) => {
+                  await persistSubscriptionPremiumPrice({
+                    stripeSubscription,
+                    subscriptionId: updatedSubscription.id,
+                  });
+                },
                 plans: createStripePlans,
               },
             }),

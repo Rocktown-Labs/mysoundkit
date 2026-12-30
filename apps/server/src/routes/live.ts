@@ -2450,7 +2450,7 @@ app.post("/experiences", async (c) => {
   if (body.kind === "stream" && !entitlements.canHostLiveStreams) {
     return c.json(
       forbiddenMessage(
-        "A Premium Artist subscription is required to host live streams."
+        "A SoundKit Premium subscription is required to host live streams."
       ),
       HttpStatusCodes.FORBIDDEN
     );

@@ -76,7 +76,7 @@ export function LiveHero({
               >
                 <Link to="/pricing">
                   <Sparkles className="size-4 sm:size-5 mr-2 text-yellow-400" />
-                  Upgrade to SoundKit Premium ($22.99/mo)
+                  Upgrade to SoundKit Premium ($14.99/mo)
                 </Link>
               </Button>
             )}

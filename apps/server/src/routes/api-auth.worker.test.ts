@@ -107,7 +107,7 @@ const API_ORIGIN = "http://soundkit.test",
     {
       init: jsonRequest({
         cancelUrl: "https://app.example.test/cancel",
-        planCode: "soundkit_premium_artist",
+        planCode: "soundkit_premium",
         successUrl: "https://app.example.test/success",
       }),
       label: "checkout creation",
@@ -455,7 +455,7 @@ describe("SoundKit API authentication boundaries", () => {
       "payment import",
       "/v1/admin/finance/payments/import-plan",
       jsonRequest({
-        code: "soundkit_premium_artist",
+        code: "soundkit_premium",
         monthlyPriceId: "price_test",
       }),
     ],
@@ -463,7 +463,7 @@ describe("SoundKit API authentication boundaries", () => {
       "premium grant",
       "/v1/admin/finance/payments/grant-premium",
       jsonRequest({
-        planCode: "soundkit_premium_artist",
+        planCode: "soundkit_premium",
         userIds: ["artist_user_id"],
       }),
     ],

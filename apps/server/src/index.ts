@@ -103,7 +103,6 @@ import videosRoutes from "@/routes/videos";
 import webhookRoutes from "@/routes/webhooks";
 import printfulWebhookRoutes from "@/routes/webhooks-printful";
 import stripeWebhookRoutes from "@/routes/webhooks-stripe";
-import { scheduleDuePayoutRuns } from "@/workflows/payout-run";
 
 export { ContainerProxy } from "@cloudflare/containers";
 export { MediaProcessorContainer } from "@/containers/media-processor";
@@ -421,6 +420,7 @@ export default {
           }),
           runCreatorRewardsSettlement({
             emailQueue: workerEnv.EMAIL_DELIVERY_QUEUE,
+            payoutWorkflow: workerEnv.PAYOUT_RUN_WORKFLOW,
           }),
           // Digests send on their send-day only (weekly = Monday UTC covering
           // Mon-Sun with Sunday as day 7; monthly = first three days of the
@@ -436,9 +436,6 @@ export default {
           runPrintfulCatalogSweep(),
           runMockupPollSweep(),
           runOrphanedUploadSweep({ bucket: workerEnv.MEDIA_BUCKET }),
-          scheduleDuePayoutRuns({
-            workflow: workerEnv.PAYOUT_RUN_WORKFLOW,
-          }),
           publishDueLiveRecordings(),
           enqueueLegacyMediaBackfill({
             batchSize: 25,

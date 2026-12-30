@@ -181,7 +181,7 @@ function MyKitPage() {
                   : releasedTracks.length < 4
                     ? `You currently have ${releasedTracks.length} eligible track${releasedTracks.length === 1 ? "" : "s"}. A BO3 kit requires 4 released, playable tracks.`
                     : "Give a named set of songs a home, then take it into your next battle."
-                : "Battle Kits are available with Artist Premium. You can keep building your catalog on the Free plan."}
+                : "Battle Kits are available with SoundKit Premium. You can keep building your catalog on the Free plan."}
             </p>
             {releasedTracks.length >= 4 && canCreateBattleKits && (
               <Button onClick={() => setEditingKitId("new")}>

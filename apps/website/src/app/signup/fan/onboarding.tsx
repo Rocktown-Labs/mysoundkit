@@ -22,7 +22,10 @@ import {
   readBattleShareReferral,
 } from "@/lib/battle-share";
 import { FAN_ONBOARDING_DRAFT_KEY } from "@/lib/onboarding-flow";
-import { fallbackBillingPlans } from "@/lib/pricing-flow";
+import {
+  fallbackBillingPlans,
+  normalizeSelectedPlanCode,
+} from "@/lib/pricing-flow";
 import { useBillingPlansQuery, useGenresQuery } from "@/lib/soundkit-api-hooks";
 import { requireSignupOnboardingUser } from "@/lib/soundkit.functions";
 
@@ -44,7 +47,7 @@ function FanOnboardingPage() {
     [country, setCountry] = useState(""),
     [stateValue, setStateValue] = useState(""),
     [mediaLayout, setMediaLayout] = useState<"cards" | "list">("cards"),
-    [selectedPlanCode, setSelectedPlanCode] = useState("soundkit_premium_fan"),
+    [selectedPlanCode, setSelectedPlanCode] = useState("soundkit_premium"),
     [errorMessage, setErrorMessage] = useState<string | null>(null),
     [finalizationStatus, setFinalizationStatus] = useState<
       "idle" | "saving" | "checkout"
@@ -59,11 +62,14 @@ function FanOnboardingPage() {
     plans = useMemo(() => {
       const available =
         plansQuery.data?.filter((plan) =>
-          ["fan_free", "soundkit_premium_fan"].includes(plan.code)
+          ["fan_free", "soundkit_premium"].includes(plan.code)
         ) ?? [];
       return available.length > 0
         ? available
-        : fallbackBillingPlans.filter((plan) => plan.audience === "fan");
+        : fallbackBillingPlans.filter(
+            (plan) =>
+              plan.code === "soundkit_premium" || plan.audience === "fan"
+          );
     }, [plansQuery.data]),
     persistProgress = async (nextStep: number) => {
       try {
@@ -264,11 +270,13 @@ function FanOnboardingPage() {
         if (draft.mediaLayout === "cards" || draft.mediaLayout === "list") {
           setMediaLayout(draft.mediaLayout);
         }
-        if (
-          draft.selectedPlanCode === "fan_free" ||
-          draft.selectedPlanCode === "soundkit_premium_fan"
-        ) {
-          setSelectedPlanCode(draft.selectedPlanCode);
+        if (typeof draft.selectedPlanCode === "string") {
+          setSelectedPlanCode(
+            normalizeSelectedPlanCode({
+              accountType: "fan",
+              planCode: draft.selectedPlanCode,
+            })
+          );
         }
       } catch {
         window.localStorage.removeItem(FAN_ONBOARDING_DRAFT_KEY);
@@ -299,7 +307,12 @@ function FanOnboardingPage() {
           capture("onboarding_started", { account_type: "fan" });
         }
         if (state?.selectedPlanCode) {
-          setSelectedPlanCode(state.selectedPlanCode);
+          setSelectedPlanCode(
+            normalizeSelectedPlanCode({
+              accountType: "fan",
+              planCode: state.selectedPlanCode,
+            })
+          );
         }
       } catch {
         // Transient network failures restore like a fresh start; the
@@ -321,7 +334,8 @@ function FanOnboardingPage() {
         country,
         mediaLayout,
         selectedGenres,
-        selectedPlanCode,
+        selectedPlanCode:
+          selectedPlanCode === "fan_free" ? "fan_free" : "soundkit_premium",
         stateValue,
         step,
         username,

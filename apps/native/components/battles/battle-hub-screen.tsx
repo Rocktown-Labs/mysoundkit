@@ -76,7 +76,7 @@ const SECTION_IDS: readonly BattleSectionId[] = ["new", "incoming", "outgoing"],
         return "Sign in again to manage battle challenges.";
       }
       if (error.status === 403) {
-        return "A Premium Artist plan is required to send battle challenges.";
+        return "A SoundKit Premium plan is required to send battle challenges.";
       }
       if (error.status === 404) {
         return "We couldn't find that artist. Check the username and try again.";

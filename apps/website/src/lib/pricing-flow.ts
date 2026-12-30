@@ -1,6 +1,7 @@
 import type { SignupAccountType } from "./onboarding-flow";
 
 export const PREMIUM_INCLUDED_SEATS = 5;
+export const PREMIUM_PLAN_CODE = "soundkit_premium";
 
 export const fallbackBillingPlans = [
   {
@@ -13,13 +14,13 @@ export const fallbackBillingPlans = [
     name: "SoundKit Free Artist",
   },
   {
-    annualPriceCents: 18_000,
-    audience: "artist" as const,
-    code: "soundkit_premium_artist",
+    annualPriceCents: 0,
+    audience: "all" as const,
+    code: PREMIUM_PLAN_CODE,
     entitlements: {},
     maxSeats: PREMIUM_INCLUDED_SEATS,
-    monthlyPriceCents: 2299,
-    name: "SoundKit Premium Artist",
+    monthlyPriceCents: 1499,
+    name: "SoundKit Premium",
   },
   {
     annualPriceCents: 0,
@@ -30,21 +31,20 @@ export const fallbackBillingPlans = [
     monthlyPriceCents: 0,
     name: "SoundKit Free Fan",
   },
-  {
-    annualPriceCents: 18_000,
-    audience: "fan" as const,
-    code: "soundkit_premium_fan",
-    entitlements: {},
-    maxSeats: PREMIUM_INCLUDED_SEATS,
-    monthlyPriceCents: 2299,
-    name: "SoundKit Premium Fan",
-  },
 ] as const;
 
 export const premiumPlanCodeForAccount = (
-  accountType: SignupAccountType | null | undefined
-) =>
-  accountType === "artist" ? "soundkit_premium_artist" : "soundkit_premium_fan";
+  _accountType?: SignupAccountType | null
+) => PREMIUM_PLAN_CODE;
+
+export const normalizeSelectedPlanCode = ({
+  accountType,
+  planCode,
+}: {
+  accountType: SignupAccountType;
+  planCode: string | null | undefined;
+}) =>
+  planCode === `${accountType}_free` ? `${accountType}_free` : PREMIUM_PLAN_CODE;
 
 export const accountHomePathForAccount = (
   accountType: SignupAccountType | null | undefined

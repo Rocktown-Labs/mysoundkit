@@ -9,7 +9,7 @@ export default function WelcomePremiumEmail() {
     <TransactionalNotificationEmail
       actionUrl={`${assetBaseUrl}/dashboard/live`}
       assetBaseUrl={assetBaseUrl}
-      body="Your premium access is active. You can keep building your catalog, publish videos and open verses, join live rooms, and participate in battles when you are ready."
+      body="Your $14.99/month SoundKit Premium access is active. As a fan, watch live battles, join live rooms, and stream full releases. As an artist, upload music, publish videos and open verses, host live streams, and get paid — all in one plan."
       ctaLabel="Open live dashboard"
       eyebrow="Premium active"
       footerNote="You are receiving this because SoundKit Premium is active on your account."
@@ -58,7 +58,7 @@ export default function WelcomePremiumEmail() {
           label: "Open battle challenges",
         },
       ]}
-      previewText="Your premium access is active. Build your catalog and open the live tools when you are ready."
+      previewText="Your $14.99/month SoundKit Premium access is active. Watch live battles, stream releases, and use the artist tools in one plan."
       recipientName="there"
     />
   );

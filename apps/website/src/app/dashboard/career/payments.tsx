@@ -388,10 +388,12 @@ function CareerPaymentsPage() {
                     User-Centric Creator Rewards Pool
                   </div>
                   <p>
-                    Each active Premium membership adds $5 to the monthly
-                    creator pool. At month close, that pool is split across
-                    eligible Premium streams. A Premium workspace funds the pool
-                    once, including its seats; it is not multiplied by the
+                    Each active Premium membership contributes 20% of its
+                    billed monthly price to the monthly creator pool —
+                    currently $3.00 at $14.99/month, with a $2.50 minimum and a
+                    $5.00 maximum per membership. At month close, the pool is
+                    split by qualified plays. A Premium workspace funds the
+                    pool once, including its seats; it is not multiplied by the
                     number of members.
                   </p>
                 </div>
@@ -453,13 +455,14 @@ function CareerPaymentsPage() {
                 </div>
                 <ol className="flex list-decimal flex-col gap-2 pl-5 text-muted-foreground">
                   <li>
-                    Fans choose Free or Premium. Each active Premium membership
-                    contributes $5 to the monthly creator pool. Track sales and
+                    Fans and artists choose Free or SoundKit Premium. Each
+                    active Premium membership contributes a share of its
+                    monthly price to the monthly creator pool. Track sales and
                     tips are separate earnings.
                   </li>
                   <li>
-                    At the end of the month, the pool is shared by artists with
-                    eligible Premium streams. Estimates update daily.
+                    At the end of the month, the monthly creator pool is split
+                    by qualified plays. Estimates update daily.
                   </li>
                   <li>
                     Rewards remain in a 30-day reserve. Connect Stripe and reach

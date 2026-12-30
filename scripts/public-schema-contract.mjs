@@ -66,7 +66,7 @@ function isReviewedAddition(addition) {
     typeof addition?.column === "string" &&
     typeof addition?.type === "string" &&
     typeof addition?.required === "boolean" &&
-    typeof addition?.default === "string"
+    (addition?.default === null || typeof addition?.default === "string")
   );
 }
 

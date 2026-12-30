@@ -1,12 +1,13 @@
 import {
+  FUNDED_PREMIUM_PLAN_CODES,
   LEGACY_TEAM_PLAN_SEATS,
   PREMIUM_INCLUDED_SEATS,
-  PREMIUM_PLAN_CODES,
 } from "@soundkit/auth/plan-limits";
 
 const PLAN_SEAT_LIMITS = new Map([
   ["artist_team", LEGACY_TEAM_PLAN_SEATS],
   ["fan_family", LEGACY_TEAM_PLAN_SEATS],
+  ["soundkit_premium", PREMIUM_INCLUDED_SEATS],
   ["soundkit_premium_artist", PREMIUM_INCLUDED_SEATS],
   ["soundkit_premium_fan", PREMIUM_INCLUDED_SEATS],
 ]);
@@ -35,7 +36,7 @@ export const billableSeatsForCheckout = ({
   planCode: string;
   seats?: number;
 }) => {
-  if (!seats || PREMIUM_PLAN_CODES.has(planCode)) {
+  if (!seats || FUNDED_PREMIUM_PLAN_CODES.includes(planCode as never)) {
     return;
   }
 

@@ -294,7 +294,7 @@ test.describe("real backend artist and fan smoke flow", () => {
       await apiJson<CheckoutResponse>({
         data: {
           cancelUrl: `${realE2eEnv.webBaseUrl}/pricing`,
-          planCode: "soundkit_premium_artist",
+          planCode: "soundkit_premium",
           seats: 3,
           successUrl: `${realE2eEnv.webBaseUrl}/dashboard`,
         },
@@ -419,7 +419,7 @@ test.describe("real backend artist and fan smoke flow", () => {
       await apiJson<CheckoutResponse>({
         data: {
           cancelUrl: `${realE2eEnv.webBaseUrl}/pricing`,
-          planCode: "soundkit_premium_fan",
+          planCode: "soundkit_premium",
           seats: 3,
           successUrl: `${realE2eEnv.webBaseUrl}/library/settings`,
         },

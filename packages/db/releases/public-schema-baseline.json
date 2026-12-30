@@ -2,7 +2,7 @@
   "version": 1,
   "target": "rocktownlabs/soundkit/main",
   "sourceCommit": "96eb9dc6f71487cdde13f4291f39851ca567ff10",
-  "evidence": "Refreshed after PR #565 merged at 96eb9dc6f71487cdde13f4291f39851ca567ff10. The production read-only preflight reported no database_column_contract_mismatch: the existing 141-table, 1544-column fingerprint matched. Source hashes now cover the merged schema; migration 0066 adds collaborator_role labels and tracks.samples_cleared.",
+  "evidence": "Refreshed after PR #565 merged at 96eb9dc6f71487cdde13f4291f39851ca567ff10. The production read-only preflight reported no database_column_contract_mismatch: the existing 141-table, 1544-column fingerprint matched. Source hashes now cover the merged schema; migration 0066 adds collaborator_role labels and tracks.samples_cleared, and migration 0067 adds accounting_period_status.closed, reward configuration pool fields, premium_price_versions, and subscription price tracking.",
   "tableCount": 141,
   "columnCount": 1544,
   "columnsSha256": "7edd9cd719548f40254ec2912f89871b44d544a03aaf564bfc51eee180196e7f",
@@ -13,6 +13,132 @@
       "type": "boolean",
       "required": true,
       "default": "false"
+    },
+    {
+      "table": "reward_configuration_versions",
+      "column": "creator_allocation_cap_cents",
+      "type": "integer",
+      "required": true,
+      "default": "500"
+    },
+    {
+      "table": "reward_configuration_versions",
+      "column": "creator_allocation_floor_cents",
+      "type": "integer",
+      "required": true,
+      "default": "250"
+    },
+    {
+      "table": "reward_configuration_versions",
+      "column": "creator_share_basis_points",
+      "type": "integer",
+      "required": true,
+      "default": "2000"
+    },
+    {
+      "table": "subscription",
+      "column": "billed_amount_cents",
+      "type": "integer",
+      "required": false,
+      "default": null
+    },
+    {
+      "table": "subscription",
+      "column": "premium_price_version_id",
+      "type": "text",
+      "required": false,
+      "default": null
+    },
+    {
+      "table": "premium_price_versions",
+      "column": "billing_interval",
+      "type": "text",
+      "required": true,
+      "default": "'month'::text"
+    },
+    {
+      "table": "premium_price_versions",
+      "column": "created_at",
+      "type": "timestamp without time zone",
+      "required": true,
+      "default": "now()"
+    },
+    {
+      "table": "premium_price_versions",
+      "column": "created_by_user_id",
+      "type": "text",
+      "required": false,
+      "default": null
+    },
+    {
+      "table": "premium_price_versions",
+      "column": "currency",
+      "type": "text",
+      "required": true,
+      "default": "'USD'::text"
+    },
+    {
+      "table": "premium_price_versions",
+      "column": "effective_from",
+      "type": "timestamp without time zone",
+      "required": true,
+      "default": null
+    },
+    {
+      "table": "premium_price_versions",
+      "column": "effective_to",
+      "type": "timestamp without time zone",
+      "required": false,
+      "default": null
+    },
+    {
+      "table": "premium_price_versions",
+      "column": "id",
+      "type": "text",
+      "required": true,
+      "default": null
+    },
+    {
+      "table": "premium_price_versions",
+      "column": "is_active",
+      "type": "boolean",
+      "required": true,
+      "default": "true"
+    },
+    {
+      "table": "premium_price_versions",
+      "column": "metadata",
+      "type": "jsonb",
+      "required": false,
+      "default": null
+    },
+    {
+      "table": "premium_price_versions",
+      "column": "plan_code",
+      "type": "text",
+      "required": true,
+      "default": "'soundkit_premium'::text"
+    },
+    {
+      "table": "premium_price_versions",
+      "column": "stripe_price_id",
+      "type": "text",
+      "required": true,
+      "default": null
+    },
+    {
+      "table": "premium_price_versions",
+      "column": "unit_amount_cents",
+      "type": "integer",
+      "required": true,
+      "default": null
+    },
+    {
+      "table": "premium_price_versions",
+      "column": "updated_at",
+      "type": "timestamp without time zone",
+      "required": true,
+      "default": "now()"
     }
   ],
   "files": [
@@ -22,11 +148,11 @@
     },
     {
       "path": "packages/db/src/schema/app.ts",
-      "sha256": "7a04814a357d98ee86852fb764369ed75d88a53b026dd0ef62324d5fa5c69603"
+      "sha256": "823b88e2ff1d07bb0db76d7bf4690c97a9e1a26b937076e4757be2fcaa2d9c16"
     },
     {
       "path": "packages/db/src/schema/auth.ts",
-      "sha256": "f35d26c23d27e6034b065cc4f53c27e63e1e7ac8f3a9857673e0a7b9046a4c85"
+      "sha256": "196066c12a42869fa9af8144aa559920bd52f88d89f5d3c271fa57f0ef66957e"
     },
     {
       "path": "packages/db/src/schema/commerce.ts",
@@ -46,7 +172,7 @@
     },
     {
       "path": "packages/db/src/schema/plans.ts",
-      "sha256": "64e5a637886c43e4f0b754be6bb610ca66c7aefc285993769b4217732d82b4fd"
+      "sha256": "358fdce3b186c906184dc25b20ef3b878d31797003148c5f490811c86dc8f1fb"
     },
     {
       "path": "packages/db/src/schema/referrals.ts",

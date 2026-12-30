@@ -4,6 +4,8 @@
 
 ### Added
 
+- Add a single $14.99/month SoundKit Premium plan for fans and artists with effective-dated Stripe price versions, an admin-only dry-run-first $22.99 legacy cohort repricing option, and a monthly creator pool funded at 20% of billed Premium revenue (floor $2.50, cap $5.00).
+
 - Revamp the public `/shop` storefront and add `/shop/$id` product detail pages across web and Expo mobile with Printful POD merch, pure-CSS/native Vinyl, CD, and DVD media showcases, interactive color/size/format variant selectors, cart support for Printful merch variants, and mobile-native viewport/touch polish (#558).
 
 - Add an artwork upload and placement editor for supported Printful DTG templates, visual color previews, saved draft configuration, variant selection, generated mockup review and processed-file publishing gates; return creators to Merch Studio with a publish confirmation, and share positioned layers across previews and fulfillment and connect merch variants through the cart (#554).
@@ -28,6 +30,10 @@
 - Added pinned Kimi Open Code Review for standalone use and trusted pull requests, with bounded usage, saved review artifacts, and completion gates (#493).
 
 ### Fixed
+
+- Make admin Stripe catalog sync create or match the single $14.99/month Premium Stripe price, record its effective price version, bind `STRIPE_SOUNDKIT_PREMIUM_MONTHLY_PRICE_ID` for production deploys, reject non-monthly Stripe prices, and prevent overlapping effective-dated price versions.
+
+- Fund all active Premium subscriptions beyond the first 200 in creator rewards, refresh held earnings on mid-month reruns without duplicate emails, idempotently close completed accounting periods with payout scheduling, keep payable/paid allocation rows immutable, and preserve live-battle viewing for any active Premium subscription.
 
 - Bound weekly and monthly digests to their completed calendar period, count verified playback sessions and completed non-canceled battles instead of public track rows and stale battles, filter fan purchases to paid orders in period, skip quiet periods, and remove the 100-recipient cap so digest stats are accurate and do not repeat unchanged emails (#576).
 

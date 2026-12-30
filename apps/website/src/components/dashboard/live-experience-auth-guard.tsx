@@ -96,8 +96,8 @@ export function LiveExperienceAuthGuard({
           </div>
           <CardDescription className="mt-2 text-base">
             {isAuthenticated
-              ? `A SoundKit Premium Artist subscription is required to ${actionLabel}.`
-              : `You must be signed in with a SoundKit Premium Artist account to ${actionLabel}.`}
+              ? `A SoundKit Premium subscription is required to ${actionLabel}.`
+              : `You must be signed in with a SoundKit Premium account to ${actionLabel}.`}
           </CardDescription>
         </CardHeader>
 

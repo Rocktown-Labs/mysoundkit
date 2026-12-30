@@ -181,6 +181,7 @@ export const teamMember = pgTable(
 export const subscription = pgTable(
   "subscription",
   {
+    billedAmountCents: integer("billed_amount_cents"),
     billingInterval: text("billing_interval"),
     cancelAt: timestamp("cancel_at"),
     cancelAtPeriodEnd: boolean("cancel_at_period_end"),
@@ -191,6 +192,7 @@ export const subscription = pgTable(
     periodEnd: timestamp("period_end"),
     periodStart: timestamp("period_start"),
     plan: text("plan").notNull(),
+    premiumPriceVersionId: text("premium_price_version_id"),
     referenceId: text("reference_id").notNull(),
     seats: integer("seats"),
     status: text("status").notNull(),

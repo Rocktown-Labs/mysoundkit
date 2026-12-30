@@ -58,6 +58,8 @@ export const additionalClientRpcOperations = [
   "POST /v1/admin/embeddings/audio-index",
   "POST /v1/admin/finance/payments/coupons",
   "POST /v1/admin/finance/payments/grant-premium",
+  "POST /v1/admin/finance/payments/premium-price-versions",
+  "POST /v1/admin/finance/payments/reprice-legacy-premium",
   "POST /v1/live/cloudflare-stream",
   "POST /v1/live/experiences",
   "POST /v1/live/experiences/:experienceId/battlebot",

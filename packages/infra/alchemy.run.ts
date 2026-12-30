@@ -724,6 +724,7 @@ export const server = Cloudflare.Worker(
         ...(r2Jurisdiction
           ? { CLOUDFLARE_R2_JURISDICTION: r2Jurisdiction }
           : {}),
+        ...providerBinding("STRIPE_SOUNDKIT_PREMIUM_MONTHLY_PRICE_ID"),
         ...providerBinding("STRIPE_SOUNDKIT_PREMIUM_ARTIST_ANNUAL_PRICE_ID"),
         ...providerBinding("STRIPE_SOUNDKIT_PREMIUM_ARTIST_MONTHLY_PRICE_ID"),
         ...providerBinding("STRIPE_SOUNDKIT_PREMIUM_FAN_ANNUAL_PRICE_ID"),

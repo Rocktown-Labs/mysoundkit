@@ -422,7 +422,7 @@ describe("SoundKit Worker API", () => {
         "http://soundkit.test/v1/billing/checkout",
         jsonRequest("POST", {
           cancelUrl: "http://127.0.0.1:3001/pricing",
-          planCode: "soundkit_premium_artist",
+          planCode: "soundkit_premium",
           successUrl: "http://127.0.0.1:3001/dashboard",
         })
       );

@@ -202,8 +202,11 @@ export const resolveStreamError = (
   ) {
     return "Live streaming isn't configured on the server yet. Try again once it's set up.";
   }
-  if (lower.includes("premium artist")) {
-    return "A Premium Artist plan is required to host live streams.";
+  if (
+    lower.includes("premium artist") ||
+    lower.includes("soundkit premium")
+  ) {
+    return "A SoundKit Premium plan is required to host live streams.";
   }
   if (lower.includes("sign in") || lower.includes("unauthorized")) {
     return "Sign in again to go live.";
