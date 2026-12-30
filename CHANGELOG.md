@@ -29,6 +29,8 @@
 
 ### Fixed
 
+- Bound weekly and monthly digests to their completed calendar period, count verified playback sessions and completed non-canceled battles instead of public track rows and stale battles, filter fan purchases to paid orders in period, skip quiet periods, and remove the 100-recipient cap so digest stats are accurate and do not repeat unchanged emails (#576).
+
 - Log uncaught API exceptions with the route and request ID at the global Hono error boundary so production failures retain diagnostic details while public responses remain generic (#568).
 
 - Align Cloudflare worker environment inference with the `@alchemy.run/cloudflare` package so server binding types stay available after the Alchemy v2 state-store upgrade (#565).
