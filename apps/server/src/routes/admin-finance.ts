@@ -55,6 +55,7 @@ import {
   createStripeRecurringPrice,
   listStripePromotionCodes,
   listStripePrices,
+  listStripePricesByLookupKey,
   listStripeProducts,
   listStripeWebhookEndpoints,
   retrieveStripePrice,
@@ -220,6 +221,8 @@ const serializePlan = (plan: typeof planCatalog.$inferSelect) => {
       stripeMonthlyPriceId: plan.stripeMonthlyPriceId,
     };
   },
+  normalizeProductName = (name: string) =>
+    name.trim().toLowerCase().replaceAll(/\s+/gu, " "),
   findProductForPlan = (
     products: StripeProductSummary[],
     plan: typeof planCatalog.$inferSelect
@@ -227,8 +230,9 @@ const serializePlan = (plan: typeof planCatalog.$inferSelect) => {
     products.find(
       (product) => product.metadata?.soundkit_plan_code === plan.code
     ) ??
-    products.find((product) =>
-      product.name.trim().toLowerCase().includes(plan.name.trim().toLowerCase())
+    products.find(
+      (product) =>
+        normalizeProductName(product.name) === normalizeProductName(plan.name)
     ),
   validateStripePriceImport = async ({
     annualPriceId,
@@ -352,15 +356,34 @@ const serializePlan = (plan: typeof planCatalog.$inferSelect) => {
           if (matchedMonthly) {
             monthlyPriceId = matchedMonthly.id;
           } else {
-            const createdPrice = await createStripeRecurringPrice({
-              amountCents: plan.monthlyPriceCents,
-              code: plan.code,
-              interval: "month",
-              lookupKey: `${plan.code}_month_${plan.monthlyPriceCents}`,
-              productId: product.id,
-              transferLookupKey: false,
-            });
-            monthlyPriceId = createdPrice?.id ?? null;
+            const monthlyLookupKey = `${plan.code}_month_${plan.monthlyPriceCents}`,
+              byLookup = await listStripePricesByLookupKey(monthlyLookupKey)
+                .then((response) =>
+                  response?.data.find(
+                    (candidate) =>
+                      candidate.active &&
+                      (typeof candidate.product === "string"
+                        ? candidate.product === product.id
+                        : candidate.product.id === product.id) &&
+                      candidate.recurring?.interval === "month" &&
+                      candidate.currency === "usd" &&
+                      candidate.unit_amount === plan.monthlyPriceCents
+                  )
+                )
+                .catch(() => null);
+            if (byLookup) {
+              monthlyPriceId = byLookup.id;
+            } else {
+              const createdPrice = await createStripeRecurringPrice({
+                amountCents: plan.monthlyPriceCents,
+                code: plan.code,
+                interval: "month",
+                lookupKey: monthlyLookupKey,
+                productId: product.id,
+                transferLookupKey: false,
+              });
+              monthlyPriceId = createdPrice?.id ?? null;
+            }
           }
         }
 
@@ -379,15 +402,34 @@ const serializePlan = (plan: typeof planCatalog.$inferSelect) => {
           if (matchedAnnual) {
             annualPriceId = matchedAnnual.id;
           } else {
-            const createdPrice = await createStripeRecurringPrice({
-              amountCents: plan.annualPriceCents,
-              code: plan.code,
-              interval: "year",
-              lookupKey: `${plan.code}_year_${plan.annualPriceCents}`,
-              productId: product.id,
-              transferLookupKey: false,
-            });
-            annualPriceId = createdPrice?.id ?? null;
+            const annualLookupKey = `${plan.code}_year_${plan.annualPriceCents}`,
+              byLookup = await listStripePricesByLookupKey(annualLookupKey)
+                .then((response) =>
+                  response?.data.find(
+                    (candidate) =>
+                      candidate.active &&
+                      (typeof candidate.product === "string"
+                        ? candidate.product === product.id
+                        : candidate.product.id === product.id) &&
+                      candidate.recurring?.interval === "year" &&
+                      candidate.currency === "usd" &&
+                      candidate.unit_amount === plan.annualPriceCents
+                  )
+                )
+                .catch(() => null);
+            if (byLookup) {
+              annualPriceId = byLookup.id;
+            } else {
+              const createdPrice = await createStripeRecurringPrice({
+                amountCents: plan.annualPriceCents,
+                code: plan.code,
+                interval: "year",
+                lookupKey: annualLookupKey,
+                productId: product.id,
+                transferLookupKey: false,
+              });
+              annualPriceId = createdPrice?.id ?? null;
+            }
           }
         }
       }
@@ -484,7 +526,8 @@ const serializePlan = (plan: typeof planCatalog.$inferSelect) => {
 
     let existing: StripeWebhookEndpointSummary[] = [];
     try {
-      existing = (await listStripeWebhookEndpoints())?.data ?? [];
+      const endpointList = await listStripeWebhookEndpoints();
+      existing = endpointList?.data ?? [];
     } catch (error) {
       console.error("Stripe webhook endpoint listing failed", error);
     }
@@ -919,6 +962,10 @@ app.openapi(
     const products = productList?.data ?? [],
       stripePrices = priceList?.data ?? [],
       results = [];
+    let syncedPremiumPriceVersion: {
+      stripePriceId: string;
+      unitAmountCents: number;
+    } | null = null;
 
     for (const plan of plans) {
       const { annualPriceId, created, monthlyPriceId, productId } =
@@ -961,6 +1008,10 @@ app.openapi(
           unitAmountCents: plan.monthlyPriceCents,
         });
         if (version) {
+          syncedPremiumPriceVersion = {
+            stripePriceId: version.stripePriceId,
+            unitAmountCents: version.unitAmountCents,
+          };
           await updatePlanCatalogPremiumPrice({
             db,
             monthlyPriceCents: version.unitAmountCents,
@@ -984,13 +1035,16 @@ app.openapi(
           : await ensureStripeWebhookEndpoints({ hasStripe }),
       createdCount = results.filter((r) => r.status === "created").length,
       matchedCount = results.filter((r) => r.status === "matched").length,
+      premiumPriceNote = syncedPremiumPriceVersion
+        ? ` Premium price version is active at $${(syncedPremiumPriceVersion.unitAmountCents / 100).toFixed(2)}/month.`
+        : "",
       message = stripeError
         ? `Stripe API note: ${stripeError}`
         : createdCount > 0
-          ? `Created & synced ${createdCount} plan${createdCount === 1 ? "" : "s"} to Stripe.`
+          ? `Created & synced ${createdCount} plan${createdCount === 1 ? "" : "s"} to Stripe.${premiumPriceNote}`
           : matchedCount > 0
-            ? `Synced ${matchedCount} plan${matchedCount === 1 ? "" : "s"} with Stripe.`
-            : "Stripe catalog sync completed.";
+            ? `Synced ${matchedCount} plan${matchedCount === 1 ? "" : "s"} with Stripe.${premiumPriceNote}`
+            : `Stripe catalog sync completed.${premiumPriceNote}`;
 
     return c.json({ message, results, webhookEndpoints }, HttpStatusCodes.OK);
   }
@@ -1539,8 +1593,10 @@ app.post("/payments/premium-price-versions", async (c) => {
             (candidate) =>
               candidate.metadata?.soundkit_plan_code === PREMIUM_PLAN_CODE
           ) ??
-          products.find((candidate) =>
-            candidate.name.trim().toLowerCase().includes("soundkit premium")
+          products.find(
+            (candidate) =>
+              normalizeProductName(candidate.name) ===
+              normalizeProductName("SoundKit Premium")
           ) ??
           (await createStripeProduct({
             code: PREMIUM_PLAN_CODE,
@@ -1554,16 +1610,22 @@ app.post("/payments/premium-price-versions", async (c) => {
         );
       }
 
-      const matched = (priceList?.data ?? []).find(
-        (price) =>
+      const lookupKey = `${PREMIUM_PLAN_CODE}_month_${unitAmountCents}`,
+        matchesPrice = (price: StripePriceSummary) =>
           price.active &&
           (typeof price.product === "string"
             ? price.product === product.id
             : price.product.id === product.id) &&
           price.recurring?.interval === "month" &&
           price.currency.toLowerCase() === "usd" &&
-          price.unit_amount === unitAmountCents
-      );
+          price.unit_amount === unitAmountCents;
+      let matched = (priceList?.data ?? []).find(matchesPrice) ?? null;
+      if (!matched) {
+        const lookupList = await listStripePricesByLookupKey(lookupKey).catch(
+          () => null
+        );
+        matched = lookupList?.data.find(matchesPrice) ?? null;
+      }
       stripePriceId = matched?.id ?? "";
 
       if (!stripePriceId) {
@@ -1571,7 +1633,7 @@ app.post("/payments/premium-price-versions", async (c) => {
           amountCents: unitAmountCents,
           code: PREMIUM_PLAN_CODE,
           interval: "month",
-          lookupKey: `${PREMIUM_PLAN_CODE}_month_${unitAmountCents}`,
+          lookupKey,
           productId: product.id,
           transferLookupKey: false,
         });
@@ -1598,7 +1660,7 @@ app.post("/payments/premium-price-versions", async (c) => {
         price.currency.toLowerCase() !== "usd" ||
         typeof price.unit_amount !== "number" ||
         price.unit_amount <= 0 ||
-        (price.recurring?.interval && price.recurring.interval !== "month")
+        price.recurring?.interval !== "month"
       ) {
         return c.json(
           { message: "The Stripe price must be an active monthly USD price." },

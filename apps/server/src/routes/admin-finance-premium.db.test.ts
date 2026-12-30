@@ -5,7 +5,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { getActivePremiumPriceVersion } from "@soundkit/auth/premium-pricing";
 import type { createDb } from "@soundkit/db";
 import { subscription, user } from "@soundkit/db/schema/auth";
-import { premiumPriceVersions } from "@soundkit/db/schema/plans";
+import { planCatalog, premiumPriceVersions } from "@soundkit/db/schema/plans";
 import { eq, like } from "drizzle-orm";
 import {
   afterAll,
@@ -24,6 +24,7 @@ const stripeMocks = vi.hoisted(() => ({
   createStripeProduct: vi.fn(),
   createStripeRecurringPrice: vi.fn(),
   listStripePrices: vi.fn(),
+  listStripePricesByLookupKey: vi.fn(),
   listStripeProducts: vi.fn(),
   retrieveStripePrice: vi.fn(),
   retrieveStripeSubscription: vi.fn(),
@@ -43,6 +44,8 @@ const PREFIX = "db-test-admin-premium",
   OLD_VERSION_ID = `${PREFIX}-pv-2299`,
   OLD_PRICE_ID = "price_db_test_admin_2299",
   FUTURE_PRICE_ID = "price_db_test_admin_future",
+  SYNC_PRICE_ID = "price_db_test_admin_sync_1499",
+  ONE_TIME_PRICE_ID = "price_db_test_admin_one_time",
   ADMIN_USER: AuthenticatedUser = {
     banned: false,
     email: "db-test-admin-premium-admin@test.dev",
@@ -136,6 +139,9 @@ describe.skipIf(!dbConnected)("admin Premium pricing and repricing", () => {
     await db
       .delete(premiumPriceVersions)
       .where(like(premiumPriceVersions.stripePriceId, "price_db_test_admin_%"));
+    await db
+      .delete(planCatalog)
+      .where(eq(planCatalog.code, "soundkit_premium"));
   };
 
   beforeAll(async () => {
@@ -248,6 +254,10 @@ describe.skipIf(!dbConnected)("admin Premium pricing and repricing", () => {
     stripeMocks.updateStripeSubscriptionPrice.mockResolvedValue({
       id: "sub_updated",
     });
+    stripeMocks.listStripePricesByLookupKey.mockResolvedValue({
+      data: [],
+      has_more: false,
+    });
     stripeMocks.retrieveStripePrice.mockImplementation((priceId: string) =>
       Promise.resolve({
         active: true,
@@ -299,7 +309,7 @@ describe.skipIf(!dbConnected)("admin Premium pricing and repricing", () => {
   it("defaults repricing to an unchanged dry run for the $22.99 cohort", async () => {
     const response = await appFor(ADMIN_USER).request(
         "/v1/admin/finance/payments/reprice-legacy-premium",
-        postJson({})
+        postJson({ userIds: USER_IDS })
       ),
       body = (await response.json()) as {
         candidateCount: number;
@@ -358,7 +368,11 @@ describe.skipIf(!dbConnected)("admin Premium pricing and repricing", () => {
   it("moves only the legacy cohort when an explicit live run is requested", async () => {
     const response = await appFor(ADMIN_USER).request(
         "/v1/admin/finance/payments/reprice-legacy-premium",
-        postJson({ dryRun: false, prorationBehavior: "create_prorations" })
+        postJson({
+          dryRun: false,
+          prorationBehavior: "create_prorations",
+          userIds: USER_IDS,
+        })
       ),
       body = (await response.json()) as {
         candidateCount: number;
@@ -494,5 +508,213 @@ describe.skipIf(!dbConnected)("admin Premium pricing and repricing", () => {
       .from(premiumPriceVersions)
       .where(eq(premiumPriceVersions.stripePriceId, FUTURE_PRICE_ID));
     expect(rows).toHaveLength(0);
+  });
+
+  it("rejects a one-time Stripe price before recording a version", async () => {
+    stripeMocks.retrieveStripePrice.mockResolvedValueOnce({
+      active: true,
+      currency: "usd",
+      id: ONE_TIME_PRICE_ID,
+      product: "prod_test_premium",
+      recurring: null,
+      unit_amount: 1499,
+    });
+    const response = await appFor(ADMIN_USER).request(
+        "/v1/admin/finance/payments/premium-price-versions",
+        postJson({
+          stripePriceId: ONE_TIME_PRICE_ID,
+          unitAmountCents: 1499,
+        })
+      ),
+      body = (await response.json()) as { message: string };
+
+    expect(response.status).toBe(400);
+    expect(body.message).toContain("active monthly USD price");
+    const rows = await db
+      .select()
+      .from(premiumPriceVersions)
+      .where(eq(premiumPriceVersions.stripePriceId, ONE_TIME_PRICE_ID));
+    expect(rows).toHaveLength(0);
+  });
+
+  it("rejects non-admin Stripe catalog sync calls", async () => {
+    const response = await appFor(NON_ADMIN_USER).request(
+        "/v1/admin/finance/payments/sync-plans",
+        postJson({ syncWebhooks: false })
+      ),
+      body = (await response.json()) as { message: string };
+
+    expect(response.status).toBe(403);
+    expect(body.message).toContain("Admin access is required");
+    expect(stripeMocks.listStripePrices).not.toHaveBeenCalled();
+    expect(stripeMocks.createStripeRecurringPrice).not.toHaveBeenCalled();
+  });
+
+  it("creates the Stripe $14.99 price and records the price version from admin sync", async () => {
+    stripeMocks.listStripeProducts.mockResolvedValue({
+      data: [
+        {
+          active: true,
+          id: "prod_db_test_legacy_artist",
+          metadata: { soundkit_plan_code: "soundkit_premium_artist" },
+          name: "SoundKit Premium Artist",
+        },
+      ],
+      has_more: false,
+    });
+    stripeMocks.listStripePrices.mockResolvedValue({
+      data: [
+        {
+          active: true,
+          currency: "usd",
+          id: "price_db_test_legacy_2299",
+          product: "prod_db_test_legacy_artist",
+          recurring: { interval: "month" },
+          unit_amount: 2299,
+        },
+      ],
+      has_more: false,
+    });
+    stripeMocks.createStripeProduct.mockImplementation(
+      ({ code, name }: { code: string; name: string }) =>
+        Promise.resolve({
+          active: true,
+          id: `prod_db_test_admin_${code}`,
+          metadata: { soundkit_plan_code: code },
+          name,
+        })
+    );
+    stripeMocks.createStripeRecurringPrice.mockImplementation(
+      ({
+        amountCents,
+        code,
+        interval,
+        lookupKey,
+        productId,
+      }: {
+        amountCents: number;
+        code: string;
+        interval: string;
+        lookupKey?: string | null;
+        productId: string;
+      }) =>
+        Promise.resolve({
+          active: true,
+          currency: "usd",
+          id: SYNC_PRICE_ID,
+          lookup_key: lookupKey,
+          metadata: { soundkit_plan_code: code },
+          product: productId,
+          recurring: { interval },
+          unit_amount: amountCents,
+        })
+    );
+
+    try {
+      const response = await appFor(ADMIN_USER).request(
+          "/v1/admin/finance/payments/sync-plans",
+          postJson({ syncWebhooks: false })
+        ),
+        body = (await response.json()) as {
+          message: string;
+          results: {
+            code: string;
+            monthlyPriceId: string | null;
+            productId: string | null;
+            status: string;
+          }[];
+        };
+
+      expect(response.status).toBe(200);
+      expect(stripeMocks.createStripeProduct).toHaveBeenCalledWith({
+        code: "soundkit_premium",
+        name: "SoundKit Premium",
+      });
+      expect(stripeMocks.createStripeRecurringPrice).toHaveBeenCalledWith(
+        expect.objectContaining({
+          amountCents: 1499,
+          code: "soundkit_premium",
+          interval: "month",
+          lookupKey: "soundkit_premium_month_1499",
+          productId: "prod_db_test_admin_soundkit_premium",
+          transferLookupKey: false,
+        })
+      );
+      expect(
+        body.results.find((result) => result.code === "soundkit_premium")
+      ).toMatchObject({
+        monthlyPriceId: SYNC_PRICE_ID,
+        productId: "prod_db_test_admin_soundkit_premium",
+        status: "created",
+      });
+      expect(body.message).toContain("$14.99/month");
+
+      const activeVersion = await getActivePremiumPriceVersion(new Date());
+      expect(activeVersion).toMatchObject({
+        stripePriceId: SYNC_PRICE_ID,
+        unitAmountCents: 1499,
+      });
+
+      const [catalogPlan] = await db
+        .select()
+        .from(planCatalog)
+        .where(eq(planCatalog.code, "soundkit_premium"));
+      expect(catalogPlan).toMatchObject({
+        annualPriceCents: null,
+        monthlyPriceCents: 1499,
+        stripeAnnualPriceId: null,
+        stripeMonthlyPriceId: SYNC_PRICE_ID,
+      });
+
+      stripeMocks.retrieveStripePrice.mockResolvedValue({
+        active: true,
+        currency: "usd",
+        id: SYNC_PRICE_ID,
+        product: "prod_db_test_admin_soundkit_premium",
+        recurring: { interval: "month" },
+        unit_amount: 1499,
+      });
+      stripeMocks.createStripeRecurringPrice.mockClear();
+
+      const secondResponse = await appFor(ADMIN_USER).request(
+          "/v1/admin/finance/payments/sync-plans",
+          postJson({ syncWebhooks: false })
+        ),
+        secondBody = (await secondResponse.json()) as {
+          message: string;
+          results: {
+            code: string;
+            monthlyPriceId: string | null;
+            status: string;
+          }[];
+        };
+
+      expect(secondResponse.status).toBe(200);
+      expect(stripeMocks.createStripeRecurringPrice).not.toHaveBeenCalled();
+      expect(
+        secondBody.results.find((result) => result.code === "soundkit_premium")
+      ).toMatchObject({
+        monthlyPriceId: SYNC_PRICE_ID,
+        status: "matched",
+      });
+      expect(secondBody.message).toContain("$14.99/month");
+
+      const versions = await db
+        .select()
+        .from(premiumPriceVersions)
+        .where(eq(premiumPriceVersions.stripePriceId, SYNC_PRICE_ID));
+      expect(versions).toHaveLength(1);
+    } finally {
+      await db
+        .delete(premiumPriceVersions)
+        .where(eq(premiumPriceVersions.stripePriceId, SYNC_PRICE_ID));
+      await db
+        .update(premiumPriceVersions)
+        .set({ effectiveTo: null, isActive: true })
+        .where(eq(premiumPriceVersions.id, TARGET_VERSION_ID));
+      await db
+        .delete(planCatalog)
+        .where(eq(planCatalog.code, "soundkit_premium"));
+    }
   });
 });

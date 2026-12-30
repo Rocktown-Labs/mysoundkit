@@ -2133,9 +2133,10 @@ function PaymentsPanel() {
             } else {
               toast({
                 description:
-                  createdCount > 0
+                  result.message ||
+                  (createdCount > 0
                     ? `${createdCount} subscription plan${createdCount === 1 ? "" : "s"} created & synced to Stripe.`
-                    : `${matchedCount} subscription plan${matchedCount === 1 ? "" : "s"} checked & up to date.`,
+                    : `${matchedCount} subscription plan${matchedCount === 1 ? "" : "s"} checked & up to date.`),
                 title: "Stripe Catalog Synced",
               });
             }

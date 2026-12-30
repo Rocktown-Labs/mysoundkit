@@ -1,7 +1,7 @@
 /* oxlint-disable one-var */
 import type { createDb } from "@soundkit/db";
 import { planCatalog, premiumPriceVersions } from "@soundkit/db/schema/plans";
-import { and, eq, gt, isNull, lt, or } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lte, or } from "drizzle-orm";
 
 type SoundKitDb = ReturnType<typeof createDb>;
 
@@ -46,7 +46,7 @@ export const ensurePremiumPriceVersion = async ({
       gt(premiumPriceVersions.effectiveTo, effectiveFrom)
     ),
     samePlan = eq(premiumPriceVersions.planCode, planCode),
-    startedBefore = lt(premiumPriceVersions.effectiveFrom, effectiveFrom);
+    startedAtOrBefore = lte(premiumPriceVersions.effectiveFrom, effectiveFrom);
 
   await db
     .update(premiumPriceVersions)
@@ -55,10 +55,24 @@ export const ensurePremiumPriceVersion = async ({
       updatedAt: effectiveFrom,
     })
     .where(
-      and(samePlan, activeVersion, startedBefore, openAtEffectiveDate)
+      and(samePlan, activeVersion, startedAtOrBefore, openAtEffectiveDate)
     );
 
-  const id = crypto.randomUUID();
+  const [nextVersion] = await db
+      .select({ effectiveFrom: premiumPriceVersions.effectiveFrom })
+      .from(premiumPriceVersions)
+      .where(
+        and(
+          samePlan,
+          activeVersion,
+          gt(premiumPriceVersions.effectiveFrom, effectiveFrom),
+          openAtEffectiveDate
+        )
+      )
+      .orderBy(asc(premiumPriceVersions.effectiveFrom))
+      .limit(1),
+    id = crypto.randomUUID();
+
   await db
     .insert(premiumPriceVersions)
     .values({
@@ -66,7 +80,7 @@ export const ensurePremiumPriceVersion = async ({
       createdByUserId: createdByUserId ?? null,
       currency: "USD",
       effectiveFrom,
-      effectiveTo: null,
+      effectiveTo: nextVersion?.effectiveFrom ?? null,
       id,
       isActive: true,
       metadata: metadata ?? null,

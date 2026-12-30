@@ -7,11 +7,8 @@ import {
   persistSubscriptionPremiumPrice,
 } from "@soundkit/auth/premium-pricing";
 import type { createDb } from "@soundkit/db";
-import {
-  planCatalog,
-  premiumPriceVersions,
-} from "@soundkit/db/schema/plans";
 import { subscription, user } from "@soundkit/db/schema/auth";
+import { planCatalog, premiumPriceVersions } from "@soundkit/db/schema/plans";
 import { eq, like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -74,9 +71,7 @@ describe.skipIf(!dbConnected)("versioned Premium pricing", () => {
   let originalEnvPriceId: string | undefined;
 
   const cleanup = async () => {
-    await db
-      .delete(subscription)
-      .where(like(subscription.id, `${PREFIX}%`));
+    await db.delete(subscription).where(like(subscription.id, `${PREFIX}%`));
     await db.delete(user).where(like(user.id, `${PREFIX}%`));
     await db
       .delete(premiumPriceVersions)
@@ -87,8 +82,7 @@ describe.skipIf(!dbConnected)("versioned Premium pricing", () => {
   };
 
   beforeAll(async () => {
-    originalEnvPriceId =
-      process.env.STRIPE_SOUNDKIT_PREMIUM_MONTHLY_PRICE_ID;
+    originalEnvPriceId = process.env.STRIPE_SOUNDKIT_PREMIUM_MONTHLY_PRICE_ID;
     delete process.env.STRIPE_SOUNDKIT_PREMIUM_MONTHLY_PRICE_ID;
 
     const dbModule = await import("@soundkit/db");
@@ -122,8 +116,7 @@ describe.skipIf(!dbConnected)("versioned Premium pricing", () => {
     if (originalEnvPriceId === undefined) {
       delete process.env.STRIPE_SOUNDKIT_PREMIUM_MONTHLY_PRICE_ID;
     } else {
-      process.env.STRIPE_SOUNDKIT_PREMIUM_MONTHLY_PRICE_ID =
-        originalEnvPriceId;
+      process.env.STRIPE_SOUNDKIT_PREMIUM_MONTHLY_PRICE_ID = originalEnvPriceId;
     }
   });
 
@@ -148,12 +141,10 @@ describe.skipIf(!dbConnected)("versioned Premium pricing", () => {
     });
 
     expect(
-      (await getActivePremiumPriceVersion(new Date("2026-03-01T00:00:00Z")))
-        ?.id
+      (await getActivePremiumPriceVersion(new Date("2026-03-01T00:00:00Z")))?.id
     ).toBe(oldVersionId);
     expect(
-      (await getActivePremiumPriceVersion(new Date("2026-07-01T00:00:00Z")))
-        ?.id
+      (await getActivePremiumPriceVersion(new Date("2026-07-01T00:00:00Z")))?.id
     ).toBe(newVersionId);
 
     const [oldRow] = await db
@@ -174,6 +165,48 @@ describe.skipIf(!dbConnected)("versioned Premium pricing", () => {
     });
     expect(idempotent?.id).toBe(newVersionId);
     expect(idempotent?.effectiveFrom).toEqual(NEW_EFFECTIVE);
+  });
+
+  it("keeps effective-dated versions non-overlapping when one is inserted earlier", async () => {
+    const FUTURE_PRICE_ID = "price_db_test_pv_future_2027",
+      BETWEEN_PRICE_ID = "price_db_test_pv_between_2026",
+      future = await ensurePremiumPriceVersion({
+        db,
+        effectiveFrom: new Date("2027-01-01T00:00:00.000Z"),
+        stripePriceId: FUTURE_PRICE_ID,
+        unitAmountCents: 1899,
+      }),
+      between = await ensurePremiumPriceVersion({
+        db,
+        effectiveFrom: new Date("2026-03-01T00:00:00.000Z"),
+        stripePriceId: BETWEEN_PRICE_ID,
+        unitAmountCents: 1699,
+      });
+
+    expect(future).toMatchObject({
+      effectiveFrom: new Date("2027-01-01T00:00:00.000Z"),
+      effectiveTo: null,
+      stripePriceId: FUTURE_PRICE_ID,
+    });
+    expect(between).toMatchObject({
+      effectiveFrom: new Date("2026-03-01T00:00:00.000Z"),
+      effectiveTo: new Date("2026-06-01T00:00:00.000Z"),
+      stripePriceId: BETWEEN_PRICE_ID,
+    });
+    expect(
+      (await getActivePremiumPriceVersion(new Date("2026-02-01T00:00:00Z")))?.id
+    ).toBe(oldVersionId);
+    expect(
+      (await getActivePremiumPriceVersion(new Date("2026-04-01T00:00:00Z")))
+        ?.stripePriceId
+    ).toBe(BETWEEN_PRICE_ID);
+    expect(
+      (await getActivePremiumPriceVersion(new Date("2026-07-01T00:00:00Z")))?.id
+    ).toBe(newVersionId);
+    expect(
+      (await getActivePremiumPriceVersion(new Date("2027-06-01T00:00:00Z")))
+        ?.stripePriceId
+    ).toBe(FUTURE_PRICE_ID);
   });
 
   it("assigns a new price version only to new subscriptions", async () => {

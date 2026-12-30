@@ -146,6 +146,20 @@ export const listStripePrices = () => {
   });
 };
 
+export const listStripePricesByLookupKey = (lookupKey: string) => {
+  const params = new URLSearchParams();
+  appendValue(params, "lookup_keys[0]", lookupKey);
+  appendValue(params, "active", true);
+  appendValue(params, "expand[]", "data.product");
+  appendValue(params, "limit", 1);
+
+  return stripeRequest<StripeListResponse<StripePriceSummary>>({
+    method: "GET",
+    params,
+    path: "/prices",
+  });
+};
+
 export const listStripeWebhookEndpoints = () => {
   const params = new URLSearchParams();
   appendValue(params, "limit", 100);

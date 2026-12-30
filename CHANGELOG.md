@@ -31,6 +31,8 @@
 
 ### Fixed
 
+- Make admin Stripe catalog sync create or match the single $14.99/month Premium Stripe price, record its effective price version, bind `STRIPE_SOUNDKIT_PREMIUM_MONTHLY_PRICE_ID` for production deploys, reject non-monthly Stripe prices, and prevent overlapping effective-dated price versions.
+
 - Fund all active Premium subscriptions beyond the first 200 in creator rewards, refresh held earnings on mid-month reruns without duplicate emails, idempotently close completed accounting periods with payout scheduling, keep payable/paid allocation rows immutable, and preserve live-battle viewing for any active Premium subscription.
 
 - Bound weekly and monthly digests to their completed calendar period, count verified playback sessions and completed non-canceled battles instead of public track rows and stale battles, filter fan purchases to paid orders in period, skip quiet periods, and remove the 100-recipient cap so digest stats are accurate and do not repeat unchanged emails (#576).
