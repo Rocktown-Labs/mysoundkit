@@ -1,4 +1,4 @@
-/* eslint-disable one-var */
+/* eslint-disable one-var, sort-vars, unicorn/max-nested-calls */
 import { createDb, isDatabaseConfigured } from "@soundkit/db";
 import {
   battles,
@@ -7,54 +7,195 @@ import {
   playbackSessions,
   tracks,
 } from "@soundkit/db/schema/app";
-import { and, countDistinct, eq, gte, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 
+import { playConditionSql } from "@/lib/analytics-helpers";
 import type { EmailDeliveryQueueMessage } from "@/lib/email-delivery";
 import { enqueueForRecipient, getUserRecipient } from "@/lib/email-events";
-import { playConditionSql } from "@/lib/analytics-helpers";
 import { logInfo } from "@/middleware/structured-logging";
 
-const BATCH_LIMIT = 100;
+type DigestCadence = "monthly" | "weekly";
+type DigestDb = Pick<ReturnType<typeof createDb>, "select">;
 
-const cadenceWindow = (cadence: "monthly" | "weekly", now: Date) => {
-    if (cadence === "monthly") {
-      return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
-    }
+export interface DigestPeriod {
+  end: Date;
+  start: Date;
+}
 
-    // Weekly periods are Monday-anchored (Mon..Sun, Sunday = day 7): on a
-    // Monday send, the window opens at the PREVIOUS Monday so the email
-    // covers the completed week.
-    const day = now.getUTCDay(),
-      daysSinceMonday = (day + 6) % 7,
-      monday = new Date(
-        Date.UTC(
-          now.getUTCFullYear(),
-          now.getUTCMonth(),
-          now.getUTCDate() - daysSinceMonday
-        )
-      );
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-    return daysSinceMonday === 0
-      ? new Date(monday.getTime() - 7 * 24 * 60 * 60 * 1000)
-      : monday;
+/**
+ * Calendar period covered by a digest. Both bounds are half-open
+ * ([start, end)) and aligned to UTC period boundaries so retries on the send
+ * day always report the same completed period.
+ */
+export const digestPeriod = (
+  cadence: DigestCadence,
+  now: Date
+): DigestPeriod => {
+  if (cadence === "monthly") {
+    return {
+      end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+      start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)),
+    };
+  }
+
+  // Weekly periods are Monday-anchored (Mon..Sun, Sunday = day 7). Always
+  // cover the most recently completed Monday-Sunday week.
+  const day = now.getUTCDay(),
+    daysSinceMonday = (day + 6) % 7,
+    currentWeekStart = new Date(
+      Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate() - daysSinceMonday
+      )
+    );
+
+  return {
+    end: currentWeekStart,
+    start: new Date(currentWeekStart.getTime() - 7 * DAY_MS),
   };
+};
 
-export const isDigestSendDay = (cadence: "monthly" | "weekly", now: Date) =>
-  cadence === "monthly"
-    ? now.getUTCDate() <= 3
-    : now.getUTCDay() === 1;
+export const isDigestSendDay = (cadence: DigestCadence, now: Date) =>
+  cadence === "monthly" ? now.getUTCDate() <= 3 : now.getUTCDay() === 1;
+
+const pluralize = (count: number, noun: string) =>
+  `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+interface ArtistDigestStats {
+  battlesFought: number;
+  moneyCents: number;
+  plays: number;
+  uniqueListeners: number;
+}
+
+const getArtistStats = (
+  statsByArtist: Map<string, ArtistDigestStats>,
+  artistUserId: string
+) => {
+  const existing = statsByArtist.get(artistUserId);
+  if (existing) {
+    return existing;
+  }
+
+  const stats: ArtistDigestStats = {
+    battlesFought: 0,
+    moneyCents: 0,
+    plays: 0,
+    uniqueListeners: 0,
+  };
+  statsByArtist.set(artistUserId, stats);
+  return stats;
+};
+
+const fetchArtistStats = async (db: DigestDb, period: DigestPeriod) => {
+  const [playRows, saleRows, completedBattles] = await Promise.all([
+    // Count verified playback sessions, not public track rows. A left join
+    // from tracks would count each track as a play during quiet periods.
+    db
+      .select({
+        artistUserId: tracks.ownerUserId,
+        plays: sql<number>`count(${playbackSessions.id})::int`,
+        uniqueListeners: sql<number>`count(distinct ${playbackSessions.userId})::int`,
+      })
+      .from(playbackSessions)
+      .innerJoin(tracks, eq(tracks.id, playbackSessions.trackId))
+      .where(
+        and(
+          eq(tracks.isPublic, true),
+          gte(playbackSessions.startedAt, period.start),
+          lt(playbackSessions.startedAt, period.end),
+          playConditionSql
+        )
+      )
+      .groupBy(tracks.ownerUserId),
+    db
+      .select({
+        artistUserId: tracks.ownerUserId,
+        moneyCents: sql<number>`coalesce(sum(${orderItems.priceSnapshot} * ${orderItems.quantity} * 100), 0)::int`,
+      })
+      .from(orderItems)
+      .innerJoin(orders, eq(orders.id, orderItems.orderId))
+      .innerJoin(tracks, eq(tracks.id, orderItems.trackId))
+      .where(
+        and(
+          eq(orders.status, "paid"),
+          gte(orders.createdAt, period.start),
+          lt(orders.createdAt, period.end)
+        )
+      )
+      .groupBy(tracks.ownerUserId),
+    db
+      .select({
+        challengerArtistUserId: battles.challengerArtistUserId,
+        opponentArtistUserId: battles.opponentArtistUserId,
+      })
+      .from(battles)
+      .where(
+        and(
+          inArray(battles.status, ["completed", "archived"]),
+          gte(battles.endedAt, period.start),
+          lt(battles.endedAt, period.end),
+          or(isNull(battles.outcome), ne(battles.outcome, "canceled"))
+        )
+      ),
+  ]);
+
+  const statsByArtist = new Map<string, ArtistDigestStats>();
+
+  for (const row of playRows) {
+    const stats = getArtistStats(statsByArtist, row.artistUserId);
+    stats.plays = Number(row.plays ?? 0);
+    stats.uniqueListeners = Number(row.uniqueListeners ?? 0);
+  }
+
+  for (const battle of completedBattles) {
+    const artistIds = new Set(
+      [battle.challengerArtistUserId, battle.opponentArtistUserId].filter(
+        (artistUserId): artistUserId is string => Boolean(artistUserId)
+      )
+    );
+    for (const artistUserId of artistIds) {
+      getArtistStats(statsByArtist, artistUserId).battlesFought += 1;
+    }
+  }
+
+  for (const row of saleRows) {
+    getArtistStats(statsByArtist, row.artistUserId).moneyCents = Number(
+      row.moneyCents ?? 0
+    );
+  }
+
+  return statsByArtist;
+};
 
 /**
  * Artist digest (weekly or monthly): plays, unique listeners, battles
- * fought, and sales — one email per opted-in artist. Idempotent per artist
- * per period.
+ * fought, and sales — one email per opted-in artist with activity in the
+ * completed period. Quiet periods send nothing. Idempotent per artist per
+ * period.
  */
 export const runArtistDigest = async ({
   cadence = "weekly",
+  db: injectedDb,
   emailQueue,
   now = new Date(),
 }: {
-  cadence?: "monthly" | "weekly";
+  cadence?: DigestCadence;
+  db?: DigestDb;
   emailQueue?: Queue<EmailDeliveryQueueMessage> | null;
   now?: Date;
 } = {}): Promise<{ emailsSent: number; skipped: boolean }> => {
@@ -62,109 +203,123 @@ export const runArtistDigest = async ({
     return { emailsSent: 0, skipped: true };
   }
 
-  const db = createDb(),
-    weekStart = cadenceWindow(cadence, now),
+  const db = injectedDb ?? createDb(),
+    period = digestPeriod(cadence, now),
     periodLabel = cadence === "monthly" ? "month" : "week",
-    artistRows = await db
-      .select({
-        artistUserId: tracks.ownerUserId,
-        plays: sql<number>`count(*)::int`,
-        trackTitle: sql<string>`max(${tracks.title})`,
-        uniqueListeners: countDistinct(playbackSessions.userId),
-      })
-      .from(tracks)
-      .leftJoin(
-        playbackSessions,
-        and(
-          eq(playbackSessions.trackId, tracks.id),
-          gte(playbackSessions.createdAt, weekStart),
-          playConditionSql
-        )
-      )
-      .where(eq(tracks.isPublic, true))
-      .groupBy(tracks.ownerUserId)
-      .limit(BATCH_LIMIT);
+    statsByArtist = await fetchArtistStats(db, period);
 
   let emailsSent = 0;
 
-  for (const row of artistRows) {
-    const recipient = await getUserRecipient(row.artistUserId);
+  for (const artistUserId of [...statsByArtist.keys()].toSorted()) {
+    const stats = statsByArtist.get(artistUserId);
+    if (
+      !stats ||
+      (stats.plays === 0 && stats.battlesFought === 0 && stats.moneyCents === 0)
+    ) {
+      continue;
+    }
+
+    const recipient = await getUserRecipient(artistUserId);
     if (!recipient) {
       continue;
     }
 
-    // NOTE: no persisted winner column yet — count battles participated.
-    const [battleRows] = await db
-        .select({ fights: sql<number>`count(*)::int` })
-        .from(battles)
-        .where(
-          and(
-            gte(battles.endedAt, weekStart),
-            sql`${battles.challengerArtistUserId} = ${row.artistUserId} or ${battles.opponentArtistUserId} = ${row.artistUserId}`
-          )
-        ),
-      [salesRow] = await db
-        .select({
-          moneyCents: sql<number>`coalesce(sum(${orderItems.priceSnapshot} * ${orderItems.quantity} * 100), 0)::int`,
-        })
-        .from(orderItems)
-        .innerJoin(orders, eq(orders.id, orderItems.orderId))
-        .innerJoin(tracks, eq(tracks.id, orderItems.trackId))
-        .where(
-          and(
-            eq(tracks.ownerUserId, row.artistUserId),
-            eq(orders.status, "paid"),
-            gte(orders.createdAt, weekStart)
-          )
-        );
-
-    // Skip artists with a fully quiet week to keep the email valuable.
-    const plays = Number(row.plays ?? 0),
-      battlesFought = Number(battleRows?.fights ?? 0),
-      moneyCents = Number(salesRow?.moneyCents ?? 0);
-    if (plays === 0 && battlesFought === 0 && moneyCents === 0) {
-      continue;
-    }
-
-    const outcome = await enqueueForRecipient({
-      actionPath: "/dashboard",
-      body: `Last ${periodLabel}: ${plays} play${plays === 1 ? "" : "s"} from ${
-        Number(row.uniqueListeners ?? 0) || "your"
-      } listener${Number(row.uniqueListeners) === 1 ? "" : "s"}, ${battlesFought} battle${battlesFought === 1 ? "" : "s"}, and $${(moneyCents / 100).toFixed(2)} in sales.`,
-      ctaLabel: "Open dashboard",
-      eyebrow: cadence === "monthly" ? "Monthly digest" : "Weekly digest",
-      footerNote:
-        "Digests are on by default; manage them in notification settings.",
-      heading: `Your ${periodLabel} on SoundKit`,
-      idempotencyKey: `artist-digest-${cadence}/${row.artistUserId}/${weekStart.toISOString().slice(0, 10)}`,
-      preference: "sales",
-      previewText: `${plays} plays and more from your last ${periodLabel}.`,
-      queue: emailQueue,
-      recipient,
-      subject: `Your ${periodLabel} on SoundKit: ${plays} play${plays === 1 ? "" : "s"}`,
-      template: cadence === "monthly" ? "artist_monthly_digest" : "artist_weekly_digest",
-    });
+    const { battlesFought, moneyCents, plays, uniqueListeners } = stats,
+      playsLabel = pluralize(plays, "play"),
+      battlesLabel = pluralize(battlesFought, "battle"),
+      listenerLabel = uniqueListeners
+        ? pluralize(uniqueListeners, "listener")
+        : "your listeners",
+      outcome = await enqueueForRecipient({
+        actionPath: "/dashboard",
+        body: `Last ${periodLabel}: ${playsLabel} from ${listenerLabel}, ${battlesLabel}, and $${(moneyCents / 100).toFixed(2)} in sales.`,
+        ctaLabel: "Open dashboard",
+        eyebrow: cadence === "monthly" ? "Monthly digest" : "Weekly digest",
+        footerNote:
+          "Digests are on by default; manage them in notification settings.",
+        heading: `Your ${periodLabel} on SoundKit`,
+        idempotencyKey: `artist-digest-${cadence}/${artistUserId}/${period.start.toISOString().slice(0, 10)}`,
+        preference: "sales",
+        previewText: `${playsLabel} and more from your last ${periodLabel}.`,
+        queue: emailQueue,
+        recipient,
+        subject: `Your ${periodLabel} on SoundKit: ${playsLabel}`,
+        template:
+          cadence === "monthly"
+            ? "artist_monthly_digest"
+            : "artist_weekly_digest",
+      });
 
     if (outcome.enqueued) {
       emailsSent += 1;
     }
   }
 
-  logInfo({ emailsSent, event: "artist_digest_sent" });
+  logInfo({
+    cadence,
+    emailsSent,
+    event: "artist_digest_sent",
+    periodStart: period.start.toISOString(),
+  });
 
   return { emailsSent, skipped: false };
 };
 
+const fetchFanActivity = async (db: DigestDb, period: DigestPeriod) => {
+  const [playRows, purchaseRows] = await Promise.all([
+    db
+      .select({
+        plays: sql<number>`count(*)::int`,
+        trackCount: sql<number>`count(distinct ${playbackSessions.trackId})::int`,
+        userId: playbackSessions.userId,
+      })
+      .from(playbackSessions)
+      .where(
+        and(
+          isNotNull(playbackSessions.userId),
+          gte(playbackSessions.startedAt, period.start),
+          lt(playbackSessions.startedAt, period.end),
+          playConditionSql
+        )
+      )
+      .groupBy(playbackSessions.userId),
+    db
+      .select({
+        moneyCents: sql<number>`coalesce(sum(${orderItems.priceSnapshot} * ${orderItems.quantity} * 100), 0)::int`,
+        userId: orders.buyerUserId,
+      })
+      .from(orderItems)
+      .innerJoin(orders, eq(orders.id, orderItems.orderId))
+      .where(
+        and(
+          eq(orders.status, "paid"),
+          gte(orders.createdAt, period.start),
+          lt(orders.createdAt, period.end)
+        )
+      )
+      .groupBy(orders.buyerUserId),
+  ]);
+
+  return {
+    playRows,
+    purchasesByUser: new Map(
+      purchaseRows.map((row) => [row.userId, Number(row.moneyCents ?? 0)])
+    ),
+  };
+};
+
 /**
  * Fan digest: listening recap — tracks played, artists discovered, minutes
- * and purchases in the window. Skips quiet fans.
+ * and purchases in the completed period. Skips quiet fans.
  */
 export const runFanDigest = async ({
   cadence = "weekly",
+  db: injectedDb,
   emailQueue,
   now = new Date(),
 }: {
-  cadence?: "monthly" | "weekly";
+  cadence?: DigestCadence;
+  db?: DigestDb;
   emailQueue?: Queue<EmailDeliveryQueueMessage> | null;
   now?: Date;
 } = {}): Promise<{ emailsSent: number; skipped: boolean }> => {
@@ -172,25 +327,14 @@ export const runFanDigest = async ({
     return { emailsSent: 0, skipped: true };
   }
 
-  const db = createDb(),
-    periodStart = cadenceWindow(cadence, now),
-    fanRows = await db
-      .select({
-        listeners: countDistinct(playbackSessions.userId),
-        plays: sql<number>`count(*)::int`,
-        trackCount: sql<number>`count(distinct ${playbackSessions.trackId})::int`,
-        userId: playbackSessions.userId,
-      })
-      .from(playbackSessions)
-      .where(
-        and(gte(playbackSessions.createdAt, periodStart), playConditionSql)
-      )
-      .groupBy(playbackSessions.userId)
-      .limit(BATCH_LIMIT);
+  const db = injectedDb ?? createDb(),
+    period = digestPeriod(cadence, now),
+    periodLabel = cadence === "monthly" ? "month" : "week",
+    { playRows, purchasesByUser } = await fetchFanActivity(db, period);
 
   let emailsSent = 0;
 
-  for (const row of fanRows) {
+  for (const row of playRows) {
     if (!row.userId) {
       continue;
     }
@@ -200,44 +344,35 @@ export const runFanDigest = async ({
       continue;
     }
 
-    const [purchaseRow] = await db
-      .select({
-        moneyCents:
-          sql<number>`coalesce(sum(${orderItems.priceSnapshot} * ${orderItems.quantity} * 100), 0)::int`,
-      })
-      .from(orderItems)
-      .innerJoin(orders, eq(orders.id, orderItems.orderId))
-      .where(
-        and(eq(orders.buyerUserId, row.userId), gte(orders.createdAt, periodStart))
-      );
-
-    const purchasesCents = Number(purchaseRow?.moneyCents ?? 0),
+    const purchasesCents = purchasesByUser.get(row.userId) ?? 0,
       plays = Number(row.plays ?? 0),
       trackCount = Number(row.trackCount ?? 0);
     if (plays === 0 && purchasesCents === 0) {
       continue;
     }
 
-    const outcome = await enqueueForRecipient({
-      actionPath: "/library",
-      body: `You streamed ${plays} play${plays === 1 ? "" : "s"} across ${trackCount} track${trackCount === 1 ? "" : "s"} this ${cadence === "monthly" ? "month" : "week"}${
+    const playsLabel = pluralize(plays, "play"),
+      tracksLabel = pluralize(trackCount, "track"),
+      purchaseLabel =
         purchasesCents > 0
           ? ` and picked up $${(purchasesCents / 100).toFixed(2)} of music to keep forever`
-          : ""
-      }. Your library is ready when you are.`,
-      ctaLabel: "Open your library",
-      eyebrow: cadence === "monthly" ? "Monthly recap" : "Weekly recap",
-      footerNote:
-        "Recaps are on by default; manage them in notification settings.",
-      heading: "Your SoundKit listening recap",
-      idempotencyKey: `fan-digest-${cadence}/${row.userId}/${periodStart.toISOString().slice(0, 10)}`,
-      preference: "sales",
-      previewText: `${plays} play${plays === 1 ? "" : "s"} of ${trackCount} track${trackCount === 1 ? "" : "s"} this ${cadence}.`,
-      queue: emailQueue,
-      recipient,
-      subject: `Your ${cadence} listening recap: ${plays} play${plays === 1 ? "" : "s"}, ${trackCount} track${trackCount === 1 ? "" : "s"}`,
-      template: "fan_digest",
-    });
+          : "",
+      outcome = await enqueueForRecipient({
+        actionPath: "/library",
+        body: `You streamed ${playsLabel} across ${tracksLabel} this ${periodLabel}${purchaseLabel}. Your library is ready when you are.`,
+        ctaLabel: "Open your library",
+        eyebrow: cadence === "monthly" ? "Monthly recap" : "Weekly recap",
+        footerNote:
+          "Recaps are on by default; manage them in notification settings.",
+        heading: "Your SoundKit listening recap",
+        idempotencyKey: `fan-digest-${cadence}/${row.userId}/${period.start.toISOString().slice(0, 10)}`,
+        preference: "sales",
+        previewText: `${playsLabel} of ${tracksLabel} this ${periodLabel}.`,
+        queue: emailQueue,
+        recipient,
+        subject: `Your ${cadence} listening recap: ${playsLabel}, ${tracksLabel}`,
+        template: "fan_digest",
+      });
 
     if (outcome.enqueued) {
       emailsSent += 1;
