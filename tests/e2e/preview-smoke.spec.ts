@@ -6,7 +6,7 @@ const apiBaseUrl =
   bioBaseUrl =
     process.env.PLAYWRIGHT_BIO_URL ?? process.env.SOUNDKIT_E2E_BIO_URL,
   publicRoutes = [
-    { heading: /discover music/iu, path: "/" },
+    { heading: /direct-to-fan music streaming/iu, path: "/" },
     { heading: /live on soundkit/iu, path: "/live" },
     { heading: /music videos/iu, path: "/videos" },
   ] as const;

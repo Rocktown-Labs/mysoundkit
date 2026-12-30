@@ -12,6 +12,7 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { AppProviders } from "@/components/app-providers";
+import { toJsonLd } from "@/lib/json-ld";
 import { reportError } from "@/lib/sentry-client";
 import {
   SITE_DESCRIPTION,
@@ -215,7 +216,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
     ],
     scripts: [
       {
-        children: JSON.stringify({
+        children: toJsonLd({
           "@context": "https://schema.org",
           "@type": "WebSite",
           description: SITE_DESCRIPTION,
@@ -225,7 +226,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
         type: "application/ld+json",
       },
       {
-        children: JSON.stringify({
+        children: toJsonLd({
           "@context": "https://schema.org",
           "@type": "Organization",
           logo: SITE_ICON_URL,
@@ -235,7 +236,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
         type: "application/ld+json",
       },
       {
-        children: JSON.stringify({
+        children: toJsonLd({
           "@context": "https://schema.org",
           "@type": "WebApplication",
           applicationCategory: "MusicApplication",

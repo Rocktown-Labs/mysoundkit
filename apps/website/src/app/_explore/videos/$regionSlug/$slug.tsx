@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { VideoDetailPage } from "@/components/explore/video-detail-page";
+import { toJsonLd } from "@/lib/json-ld";
 import {
   absoluteSiteUrl,
   createShareMeta,
@@ -12,7 +13,6 @@ import type { VideoSeoData } from "@/lib/seo-data";
 
 export const Route = createFileRoute("/_explore/videos/$regionSlug/$slug")({
   component: RegionSlugVideoPage,
-  ssr: "data-only",
   head: ({ loaderData, params }) => {
     const video = loaderData as unknown as VideoSeoData | null,
       canonicalPath =
@@ -39,7 +39,7 @@ export const Route = createFileRoute("/_explore/videos/$regionSlug/$slug")({
       scripts: video
         ? [
             {
-              children: JSON.stringify({
+              children: toJsonLd({
                 "@context": "https://schema.org",
                 "@type": "VideoObject",
                 creator: {
@@ -58,6 +58,7 @@ export const Route = createFileRoute("/_explore/videos/$regionSlug/$slug")({
     };
   },
   loader: ({ params }) => loadPublicVideoSeo(params.slug).catch(() => null),
+  ssr: "data-only",
 });
 
 function RegionSlugVideoPage() {

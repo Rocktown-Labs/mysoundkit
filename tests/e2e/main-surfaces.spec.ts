@@ -256,7 +256,9 @@ test.describe("main application surfaces", () => {
 
     await gotoWithViteRetry(page, "/");
     await expect(
-      page.getByRole("heading", { name: "Discover Music" })
+      page.getByRole("heading", {
+        name: "Direct-to-fan music streaming, live beat battles, and listening parties",
+      })
     ).toBeVisible();
     await expect(
       page.getByText(/showing app-wide totals/i).first()

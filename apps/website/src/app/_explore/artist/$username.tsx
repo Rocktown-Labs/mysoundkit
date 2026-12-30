@@ -22,6 +22,7 @@ import { AppImage } from "@/components/ui/app-image";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { toJsonLd } from "@/lib/json-ld";
 import { absoluteSiteUrl, createShareMeta, seoDescription } from "@/lib/seo";
 import { loadPublicArtistSeo } from "@/lib/seo-data";
 import type { ArtistSeoData } from "@/lib/seo-data";
@@ -79,7 +80,7 @@ export const Route = createFileRoute("/_explore/artist/$username")({
       scripts: artist
         ? [
             {
-              children: JSON.stringify({
+              children: toJsonLd({
                 "@context": "https://schema.org",
                 "@type": "MusicGroup",
                 genre: artist.genre,

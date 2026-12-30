@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { TrackDetailPage } from "@/components/explore/track-detail-page";
+import { toJsonLd } from "@/lib/json-ld";
 import {
   absoluteSiteUrl,
   createShareMeta,
@@ -13,7 +14,6 @@ import type { TrackSeoData } from "@/lib/seo-data";
 
 export const Route = createFileRoute("/_explore/tracks/$id")({
   component: LegacyTrackPage,
-  ssr: "data-only",
   head: ({ loaderData, params }) => {
     const track = loaderData as unknown as TrackSeoData | null,
       canonicalPath =
@@ -52,7 +52,7 @@ export const Route = createFileRoute("/_explore/tracks/$id")({
       scripts: track
         ? [
             {
-              children: JSON.stringify({
+              children: toJsonLd({
                 "@context": "https://schema.org",
                 "@type": "MusicRecording",
                 byArtist: {
@@ -75,6 +75,7 @@ export const Route = createFileRoute("/_explore/tracks/$id")({
     };
   },
   loader: ({ params }) => loadPublicTrackSeo(params.id).catch(() => null),
+  ssr: "data-only",
 });
 
 function LegacyTrackPage() {

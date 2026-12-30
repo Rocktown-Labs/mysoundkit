@@ -510,7 +510,8 @@ function LocalExplorePage() {
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-4 md:mb-6">
               <div>
                 <h1 className="text-xl md:text-2xl lg:text-3xl xl:text-4xl font-bold mb-1 md:mb-2">
-                  Discover Music
+                  Direct-to-fan music streaming, live beat battles, and
+                  listening parties
                 </h1>
                 <p className="text-muted-foreground text-xs md:text-sm lg:text-base">
                   {isLoadingLocation
